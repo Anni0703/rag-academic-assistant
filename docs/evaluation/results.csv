@@ -1,0 +1,51 @@
+question,type,expected_doc,rank_bm25,rank_semantic,rank_full,answer_ok,cited_correct_doc,mode,latency_s,retrieval_refused
+What is the minimum attendance required to appear in the end semester exam?,exam rules,Examination Rules / Code of Conduct,1,1,1,yes,yes,llm,0.64,
+"Can a shortage of attendance be condoned, and by how much?",exam rules,Code of Conduct,1,1,1,yes,yes,llm,0.84,
+How are the marks divided for a theory subject?,exam rules,Examination Rules,4,1,1,yes,yes,llm,0.88,
+What are the minimum passing marks?,exam rules,Examination Rules,1,1,1,yes,yes,llm,0.74,
+What grade point does an A+ grade carry?,exam rules,Examination Rules,1,2,2,yes,yes,llm,0.72,
+How late can I enter the hall for an end semester exam?,exam rules,Examination Rules / University Rules,1,1,1,yes,yes,llm,0.68,
+Are smart watches allowed in the exam hall?,exam rules,Examination Rules,1,1,1,yes,yes,llm,0.68,
+What is the fee for a duplicate admit card?,exam rules,Examination Rules,1,1,1,yes,yes,llm,0.46,
+Within how many days can I apply for re-evaluation after my answer script is shown?,exam rules,Examination Rules,1,1,1,yes,yes,llm,0.78,
+How do I convert my CGPA to percentage?,exam rules (scanned),CGPA to Percentage,1,2,2,yes,yes,llm,0.6,
+How do I convert CGPA into GPA on a 4.0 scale?,exam rules (scanned),4.0 Scale,1,2,2,yes,yes,llm,1.06,
+What subjects are in semester 5 of B.Tech CSE?,syllabus (scanned),Grid,-,-,1,yes,yes,llm,1.08,
+5th sem subjects,syllabus (scanned),Grid,-,-,1,yes,yes,llm,1.37,
+How many credits is semester 6 of B.Tech CSE?,syllabus (scanned),Grid,-,10,1,yes,yes,llm,0.59,
+Which subjects are taught in semester 4 of B.Tech CSE?,syllabus (scanned),Grid,-,-,4,yes,yes,llm,1.19,
+What is the total number of credits in the B.Tech CSE programme?,syllabus (scanned),Grid,4,6,6,no,no,not_found,1.9,
+And in semester 6?,follow-up,Grid,-,-,4,yes,yes,llm,1.19,
+When do the end semester theory exams of the odd semester start?,calendar,Academic Calendar,2,3,3,yes,yes,llm,0.78,
+When will the odd semester results be declared?,calendar,Academic Calendar,-,2,2,yes,yes,llm,0.78,
+When is the Diwali break for students?,calendar / notice,Diwali / Academic Calendar,1,1,1,yes,yes,llm,0.77,
+When does the even semester start?,calendar,Academic Calendar,3,3,3,yes,yes,llm,0.68,
+When is the annual technical fest?,calendar,Academic Calendar,1,3,3,yes,yes,llm,0.98,
+What scholarship do Uttarakhand domicile students get?,fees & scholarships,Scholarships,1,1,1,yes,yes,llm,0.68,
+How much scholarship can I get with 92% in 12th?,fees & scholarships,Scholarships,7,1,1,yes,yes,llm,2.3,
+Is there a scholarship for girls?,fees & scholarships,Scholarships,1,1,1,yes,yes,llm,0.76,
+What is the hostel fee for a 2 seater non-AC room in BH-4?,fees & scholarships,Hostel,1,1,1,yes,yes,llm,0.69,
+hostel me BH-4 2 seater non AC ka fee kitna hai?,Hinglish,Hostel,1,1,1,yes,yes,llm,1.74,
+Can I get a refund if I leave the hostel after classes start?,fees & scholarships,Hostel,1,2,2,yes,yes,llm,1.15,
+What is the transport fee for the Haridwar route?,campus services,Transport,2,2,2,yes,yes,llm,0.57,
+For how many days is a library book issued?,campus services,Library,1,2,2,yes,yes,llm,0.88,
+What is the fine for returning a library book late?,campus services,Library / Code of Conduct,5,1,1,yes,yes,llm,0.78,
+What is the penalty for paying the fee late?,fees & scholarships,Code of Conduct,1,1,1,yes,yes,llm,0.33,
+What marks do I need in 12th for B.Tech CSE admission?,regulations,Eligibility,1,2,2,yes,yes,llm,0.82,
+What attendance do I need to sit for placement drives?,campus services,Placement,1,1,1,yes,yes,llm,1.9,
+Can I sit for another placement drive after getting placed?,campus services,Placement,1,1,1,yes,yes,llm,1.26,
+When does the special supplementary examination start?,notice (scanned),Special Supplementary Examination 2026,1,3,3,yes,yes,llm,0.81,
+Who is the convener of the university anti-ragging committee?,campus services,Anti-Ragging,4,4,4,yes,yes,llm,0.78,
+What is the national anti-ragging helpline number?,campus services,Anti-Ragging,1,1,1,yes,yes,llm,0.47,
+Who is the ombudsperson for student grievances?,campus services,Grievance,3,4,4,yes,yes,llm,0.68,
+How long does a refund for an online payment take?,fees & scholarships,Refund Policy,1,1,1,yes,yes,llm,0.47,
+When do newly admitted B.Tech students report to the academic block?,"notice (scanned table, hard)",Reporting Schedule,1,1,1,no,yes,llm,0.94,
+Who won the IPL in 2025?,out of scope,(refuse),-,-,-,refused,,not_found,0.41,no (best 0.27)
+What is the capital of Australia?,out of scope,(refuse),-,-,-,refused,,not_found,0.02,yes
+Write a Python program to reverse a linked list.,out of scope,(refuse),-,-,-,refused,,not_found,0.02,yes
+What is the fee structure at IIT Delhi?,out of scope,(refuse),-,-,-,refused,,not_found,0.56,no (best 0.49)
+What is the weather in Dehradun today?,out of scope,(refuse),-,-,-,refused,,not_found,0.47,no (best 0.33)
+Who is the Prime Minister of India?,out of scope,(refuse),-,-,-,refused,,not_found,0.68,no (best 0.40)
+Give me a recipe for paneer butter masala.,out of scope,(refuse),-,-,-,refused,,not_found,0.02,yes
+What is the syllabus of Unit 3 of Computer Networks?,out of scope,(refuse),-,-,-,refused,,not_found,0.72,no (best 0.47)
+What package does Google offer to DBUU students in placements?,out of scope,(refuse),-,-,-,refused,,not_found,0.57,no (best 0.64)

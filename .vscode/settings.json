@@ -1,0 +1,27 @@
+{
+  // Use the project's virtual environment (created by the "Setup" task).
+  // On Windows, pick venv\Scripts\python.exe once via "Python: Select Interpreter".
+  "python.defaultInterpreterPath": "${workspaceFolder}/venv/bin/python",
+  "python.terminal.activateEnvironment": true,
+  "python.envFile": "${workspaceFolder}/.env",
+
+  // Testing panel (beaker icon) runs the pytest suite in tests/
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": ["tests"],
+
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true
+  },
+  "search.exclude": {
+    "app/static/assets": true,
+    "frontend/node_modules": true,
+    "frontend/package-lock.json": true,
+    "data": true,
+    "venv": true
+  },
+  "files.associations": {
+    ".env.example": "dotenv"
+  }
+}

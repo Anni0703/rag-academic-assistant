@@ -1,0 +1,25 @@
+# secrets
+.env
+
+# runtime data (uploaded files, FAISS index, SQLite database, evaluation output)
+data/
+
+# local leftovers
+_to_delete/
+*.log
+*.tgz
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# Frontend
+frontend/node_modules/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
