@@ -110,6 +110,7 @@ def add_document(
     category: str,
     title: str | None = None,
     description: str = "",
+    added_by: str = "",
 ) -> dict:
     """Validate, store, process and index a new academic document."""
     ext = validate_upload(filename, data, category)
@@ -142,10 +143,10 @@ def add_document(
             cur = conn.execute(
                 """INSERT INTO documents
                    (title, category, description, filename, stored_name, file_type,
-                    sha256, size_bytes, uploaded_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    sha256, size_bytes, uploaded_at, updated_at, added_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (doc_title, category, description.strip(), Path(filename).name, stored_name,
-                 ext.lstrip("."), digest, len(data), ts, ts),
+                 ext.lstrip("."), digest, len(data), ts, ts, (added_by or "").strip() or None),
             )
             doc_id = cur.lastrowid
             chunk_ids = _insert_chunks(conn, doc_id, processed)
@@ -165,7 +166,7 @@ def list_documents() -> list[dict]:
     with get_conn() as conn:
         rows = conn.execute(
             """SELECT id, title, category, description, filename, file_type, size_bytes,
-                      num_pages, num_chunks, uploaded_at, updated_at
+                      num_pages, num_chunks, uploaded_at, updated_at, added_by
                FROM documents ORDER BY uploaded_at DESC, id DESC"""
         ).fetchall()
     return rows_to_dicts(rows)
@@ -175,7 +176,7 @@ def get_document(doc_id: int) -> dict:
     with get_conn() as conn:
         row = conn.execute(
             """SELECT id, title, category, description, filename, stored_name, file_type,
-                      size_bytes, num_pages, num_chunks, uploaded_at, updated_at
+                      size_bytes, num_pages, num_chunks, uploaded_at, updated_at, added_by
                FROM documents WHERE id = ?""",
             (doc_id,),
         ).fetchone()

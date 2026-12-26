@@ -5,6 +5,7 @@ Stores everything that is NOT a vector:
   * documents   - one row per uploaded academic document (Module 1)
   * chunks      - the text of every chunk; chunk.id is also its FAISS vector id (Modules 2-3)
   * query_logs  - every student question and whether it could be answered (Module 4/5)
+  * staff_users / staff_sessions - staff accounts and their sign-in sessions (app/auth.py)
 
 SQLite ships with Python, so there is nothing to install or configure.
 """
@@ -48,7 +49,37 @@ CREATE TABLE IF NOT EXISTS query_logs (
     mode          TEXT,                   -- llm / extractive / not_found / small_talk
     created_at    TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS staff_users (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    username             TEXT NOT NULL UNIQUE,
+    display_name         TEXT NOT NULL,
+    password_hash        TEXT NOT NULL,        -- salted PBKDF2-SHA256, never the password itself
+    role                 TEXT NOT NULL DEFAULT 'staff',   -- admin / staff
+    active               INTEGER NOT NULL DEFAULT 1,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    created_at           TEXT NOT NULL,
+    last_login_at        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS staff_sessions (
+    token_hash    TEXT PRIMARY KEY,                 -- SHA-256 of the session token
+    user_id       INTEGER NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
+    created_at    TEXT NOT NULL,
+    expires_at    TEXT NOT NULL
+);
 """
+
+# Columns added after v1.0: (table, column, definition). Added on start-up if missing.
+MIGRATIONS = [
+    ("query_logs", "feedback", "INTEGER"),               # 1 = helpful, 0 = not helpful (v1.1)
+    ("query_logs", "category", "TEXT"),                   # topic the student chose, if any (v1.2)
+    ("query_logs", "top_document_id", "INTEGER"),         # best-matching document (v1.2)
+    ("query_logs", "top_document", "TEXT"),               # its title, kept if the document is deleted
+    ("query_logs", "top_category", "TEXT"),               # its category, for the dashboard's topics
+    ("query_logs", "latency_ms", "INTEGER"),              # time to answer (v1.2)
+    ("documents", "added_by", "TEXT"),                    # staff member who added the document (v1.2)
+]
 
 
 def now_iso() -> str:
@@ -77,10 +108,10 @@ def init_db() -> None:
         # WAL mode lets students' queries read while a document is being written.
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
-        # migration: answer feedback (1 = helpful, 0 = not helpful) added in v1.1
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(query_logs)")}
-        if "feedback" not in cols:
-            conn.execute("ALTER TABLE query_logs ADD COLUMN feedback INTEGER")
+        for table, column, definition in MIGRATIONS:
+            cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def rows_to_dicts(rows) -> list[dict]:

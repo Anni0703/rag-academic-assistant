@@ -116,6 +116,7 @@ export default function DocumentTable({ docs, meta, isStaff, onChanged, onAuthEr
                       {d.title}
                     </a>
                     {d.description && <span className="doc-desc">{d.description}</span>}
+                    {isStaff && d.added_by && <span className="doc-desc doc-by">Added by {d.added_by}</span>}
                   </td>
                   <td>
                     <span className="cat-tag" style={{ "--c": categoryMeta(d.category).color, "--t": categoryMeta(d.category).tint }}>

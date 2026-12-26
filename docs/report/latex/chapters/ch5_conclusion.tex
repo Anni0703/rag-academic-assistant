@@ -1,0 +1,40 @@
+%% =====================================================================
+%%  CHAPTER 5: CONCLUSION & FUTURE SCOPE
+%% =====================================================================
+\chapter{Conclusion \& Future Scope}
+
+\section{Conclusion}
+
+This project set out to give the students of Dev Bhoomi Uttarakhand University a single, reliable way to ask academic questions in plain language and receive accurate answers drawn from official university documents. To achieve this, a RAG-Powered Intelligent Academic Query Assistant was designed, implemented and evaluated.
+
+The system combines a curated knowledge base of 23 official DBUU documents with hybrid keyword and semantic search and a large language model. Documents in PDF, Word, text and Markdown form, including scanned PDFs read with OCR, are split into passages, embedded with the all-MiniLM-L6-v2 model and stored in a FAISS index. For each question, the most relevant passages are retrieved by combining semantic similarity with BM25 keyword scores, re-ranked by the semester or unit number named in the question and checked against a relevance threshold; the GPT-OSS 120B model then writes an answer using only those passages and cites each one. When the documents do not contain the answer, the assistant says so. All six objectives of the synopsis were met: the assistant understands natural-language questions, including follow-ups and Hinglish; it implements a complete RAG pipeline; it generates context-aware answers with an LLM; it is built on an official knowledge base that staff can update at any time; it grounds every answer in cited passages; and it offers a simple web interface for students together with a staff view for managing documents. Version 1.2 added individual staff accounts with roles and secure password storage, and an analytics dashboard that shows staff what students ask and which questions remain unanswered.
+
+The evaluation on 41 answerable and 9 unrelated questions showed that version 1.2 retrieved the correct passage within the top four for all 41 questions and ranked it first for 78\% of them, compared with 80\% and 63\% for keyword search and 85\% and 51\% for semantic search alone. The number-aware re-ranking introduced in this project made the semester questions answerable, and hybrid search raised the share of correct first results from 59\% to 78\%. Of the answers, 98\% contained every expected fact, all cited the correct document, all unrelated questions were refused, and no answer contained information absent from the documents. The median response time was 0.79 seconds. The one remaining error was caused by a scanned table read out of order, not by the model inventing facts.
+
+The project demonstrates that retrieval-augmented language models can solve an everyday problem in educational institutions in a practical and trustworthy way: students receive fast, verifiable answers from official sources, and staff spend less time answering routine questions.
+
+\section{Limitations}
+
+The results should be read together with the following limitations:
+
+\begin{itemize}
+  \item \textbf{Small evaluation:} the test set has 50 questions written by the project team, and the threshold, re-ranking adjustments and keyword weight were chosen on the same questions, so the results may be slightly optimistic for questions asked by real students.
+  \item \textbf{Limited knowledge base:} the 23 documents mainly cover the B.Tech CSE programme and general university rules.
+  \item \textbf{External LLM service:} answers depend on an internet connection and on the daily limit of the free Groq plan; without them, the system can show only the matching passages.
+  \item \textbf{Scanned tables and language:} OCR can lose the structure of scanned tables, and questions written in the Devanagari script are not matched reliably.
+  \item \textbf{Single server:} the system has not yet been deployed for all students, and the sign-in lockout counter is kept in memory, so it is reset when the server restarts.
+\end{itemize}
+
+\section{Future Scope}
+
+The modular design of the system allows the following extensions, suggested by the results of this work:
+
+\begin{itemize}
+  \item \textbf{Cross-encoder re-ranking:} a cross-encoder model, which reads the question and a passage together, could re-order the top candidates more precisely than the combination of similarity, keyword and number scores used now.
+  \item \textbf{Table-aware OCR:} recognising the row and column structure of scanned tables would prevent rows from being read out of order, as happened with the reporting schedule.
+  \item \textbf{Questions in Hindi:} a multilingual embedding model would allow questions written in the Devanagari script to be matched with English documents.
+  \item \textbf{Student sign-in:} optional sign-in for students with a university e-mail address would allow personalised answers based on a student's programme and semester, building on the staff accounts added in version 1.2.
+  \item \textbf{Deployment and backup models:} hosting the system on a university server would let all students use it from their phones and laptops, with usage limits to protect the LLM quota; a second LLM provider or a local model would keep answers available when the daily limit is reached.
+  \item \textbf{More departments and documents:} the knowledge base can be extended to other schools, programmes and syllabi, and connected to official sources so that new notices are added automatically.
+  \item \textbf{Continuous evaluation:} the unanswered questions and ratings collected by the dashboard can be used to extend the test set and to measure the quality of the system over time, and staff could be alerted when a question goes unanswered repeatedly.
+\end{itemize}

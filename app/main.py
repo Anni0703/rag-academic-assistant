@@ -13,13 +13,14 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import config, pipeline
+from app import analytics, auth, config, pipeline, ratelimit
+from app.auth import AuthError
 from app.database import get_conn, init_db
 from app.modules import m1_documents, m1_web_import, m3_vector_store, m4_retrieval, m5_generation
 from app.modules.m1_documents import DocumentError
@@ -72,6 +73,7 @@ def _startup_tasks() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    auth.ensure_initial_admin()
     m3_vector_store.get_store()
     threading.Thread(target=_startup_tasks, daemon=True).start()
     yield
@@ -80,7 +82,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="RAG-Powered Intelligent Academic Query Assistant",
     description="Retrieval-Augmented Generation over institutional academic documents.",
-    version="1.0.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 app.add_middleware(
@@ -101,10 +103,38 @@ async def _query_error(_req, exc: QueryError):
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
-def require_admin(x_admin_key: str = Header(default="")) -> None:
-    """Very simple staff authentication: the admin password from .env in a header."""
-    if not secrets.compare_digest(x_admin_key or "", config.ADMIN_PASSWORD):
-        raise HTTPException(status_code=401, detail="Invalid admin password.")
+@app.exception_handler(AuthError)
+async def _auth_error(_req, exc: AuthError):
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+# ----------------------------------------------------------------------
+# Staff authentication (app/auth.py): "Authorization: Bearer <session token>"
+# ----------------------------------------------------------------------
+def _bearer(authorization: str) -> str:
+    return authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
+
+
+def current_staff(authorization: str = Header(default=""), x_admin_key: str = Header(default="")) -> dict:
+    """The signed-in staff member (also allowed while they still have to change their password)."""
+    user = auth.user_for_token(_bearer(authorization))
+    if user:
+        return user
+    if x_admin_key and config.ALLOW_ADMIN_KEY_HEADER and secrets.compare_digest(x_admin_key, config.ADMIN_PASSWORD):
+        return auth.SCRIPT_USER          # scripts such as scripts/evaluate.py (local development)
+    raise HTTPException(status_code=401, detail="Please sign in as staff.")
+
+
+def require_staff(user: dict = Depends(current_staff)) -> dict:
+    if user.get("must_change_password"):
+        raise HTTPException(status_code=403, detail="Please change your password before continuing.")
+    return user
+
+
+def require_admin(user: dict = Depends(require_staff)) -> dict:
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can manage staff accounts.")
+    return user
 
 
 # ======================================================================
@@ -148,7 +178,10 @@ class ChatRequest(BaseModel):
 
 
 @app.post("/api/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, request: Request):
+    limit_message = ratelimit.limiter.check(request.client.host if request.client else "unknown")
+    if limit_message:
+        raise HTTPException(429, limit_message)
     if req.category and req.category not in config.CATEGORIES:
         raise HTTPException(400, f"Unknown category '{req.category}'.")
     history = [m.model_dump() for m in req.history][-6:]
@@ -187,18 +220,20 @@ def download_document(doc_id: int):
     )
 
 
-@app.post("/api/documents", dependencies=[Depends(require_admin)], status_code=201)
+@app.post("/api/documents", status_code=201)
 def upload_document(
     file: UploadFile = File(...),
     category: str = Form(...),
     title: str = Form(""),
     description: str = Form(""),
+    user: dict = Depends(require_staff),
 ):
     data = file.file.read()
-    return m1_documents.add_document(file.filename, data, category, title, description)
+    return m1_documents.add_document(file.filename, data, category, title, description,
+                                     added_by=user["display_name"])
 
 
-@app.patch("/api/documents/{doc_id}", dependencies=[Depends(require_admin)])
+@app.patch("/api/documents/{doc_id}", dependencies=[Depends(require_staff)])
 def update_document(
     doc_id: int,
     title: str | None = Form(None),
@@ -213,24 +248,95 @@ def update_document(
     )
 
 
-@app.delete("/api/documents/{doc_id}", dependencies=[Depends(require_admin)])
+@app.delete("/api/documents/{doc_id}", dependencies=[Depends(require_staff)])
 def delete_document(doc_id: int):
     m1_documents.delete_document(doc_id)
     return {"deleted": doc_id}
 
 
 # ======================================================================
-# Staff / admin
+# Staff sign-in and accounts
 # ======================================================================
 class LoginRequest(BaseModel):
+    username: str
     password: str
 
 
-@app.post("/api/admin/login")
-def admin_login(req: LoginRequest):
-    if not secrets.compare_digest(req.password, config.ADMIN_PASSWORD):
-        raise HTTPException(401, "Incorrect password.")
+@app.post("/api/auth/login")
+def login(req: LoginRequest):
+    """Returns a session token and the staff member's details."""
+    return auth.login(req.username, req.password)
+
+
+@app.post("/api/auth/logout")
+def logout(authorization: str = Header(default="")):
+    token = _bearer(authorization)
+    if token:
+        auth.logout(token)
     return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def me(user: dict = Depends(current_staff)):
+    return user
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@app.post("/api/auth/change-password")
+def change_password(req: ChangePasswordRequest, user: dict = Depends(current_staff)):
+    if user["id"] == 0:
+        raise HTTPException(400, "Sign in with a staff account to change a password.")
+    return auth.change_password(user["id"], req.current_password, req.new_password)
+
+
+class NewStaffRequest(BaseModel):
+    username: str
+    display_name: str = ""
+    password: str
+    role: str = "staff"
+
+
+class UpdateStaffRequest(BaseModel):
+    display_name: str | None = None
+    role: str | None = None
+    active: bool | None = None
+    password: str | None = Field(None, description="Set a temporary password (must be changed at next sign-in)")
+
+
+@app.get("/api/admin/staff", dependencies=[Depends(require_admin)])
+def list_staff():
+    return auth.list_users()
+
+
+@app.post("/api/admin/staff", dependencies=[Depends(require_admin)], status_code=201)
+def create_staff(req: NewStaffRequest):
+    return auth.create_user(req.username, req.display_name, req.password, req.role)
+
+
+@app.patch("/api/admin/staff/{user_id}")
+def update_staff(user_id: int, req: UpdateStaffRequest, user: dict = Depends(require_admin)):
+    if user_id == user["id"] and (req.active is False or (req.role and req.role != "admin")):
+        raise HTTPException(400, "You can't deactivate or demote your own account.")
+    return auth.update_user(user_id, req.display_name, req.role, req.active, req.password)
+
+
+@app.delete("/api/admin/staff/{user_id}")
+def delete_staff(user_id: int, user: dict = Depends(require_admin)):
+    auth.delete_user(user_id, user["id"])
+    return {"deleted": user_id}
+
+
+# ======================================================================
+# Staff tools
+# ======================================================================
+@app.get("/api/admin/analytics", dependencies=[Depends(require_staff)])
+def analytics_dashboard(days: int = 30, tz: int = 330):
+    """Dashboard data for the last `days` days; `tz` = the browser's offset from UTC in minutes."""
+    return analytics.dashboard(days, tz)
 
 
 class ImportUrlRequest(BaseModel):
@@ -240,12 +346,13 @@ class ImportUrlRequest(BaseModel):
     description: str = ""
 
 
-@app.get("/api/admin/search", dependencies=[Depends(require_admin)])
-def admin_search(q: str, category: str | None = None, k: int = 8, rerank: bool = True, expand: bool = True):
+@app.get("/api/admin/search", dependencies=[Depends(require_staff)])
+def admin_search(q: str, category: str | None = None, k: int = 8, rerank: bool = True, expand: bool = True,
+                 hybrid: bool = True, weight: float | None = None):
     """Staff tool: show which passages retrieval picks for a question, with scores."""
     query = m4_retrieval.validate_query(q)
     chunks, best = m4_retrieval.retrieve(query, top_k=min(max(k, 1), 20), category=category, min_score=0.0,
-                                         rerank=rerank, expand=expand)
+                                         rerank=rerank, expand=expand, hybrid=hybrid, keyword_weight=weight)
     return {
         "query": query,
         "min_score": config.MIN_SCORE,
@@ -253,30 +360,32 @@ def admin_search(q: str, category: str | None = None, k: int = 8, rerank: bool =
         "results": [
             {"chunk_id": c.chunk_id, "title": c.title, "page": c.page, "score": round(c.score, 4),
              "passes_threshold": c.score >= config.MIN_SCORE, "expanded": c.expanded, "boost": c.boost,
+             "keyword": c.keyword,
              "text": c.text[:400]}
             for c in chunks
         ],
     }
 
 
-@app.post("/api/admin/import-url", dependencies=[Depends(require_admin)], status_code=201)
-def import_url(req: ImportUrlRequest):
+@app.post("/api/admin/import-url", status_code=201)
+def import_url(req: ImportUrlRequest, user: dict = Depends(require_staff)):
     """Module 1 extension: download a document from a link and index it."""
-    return m1_web_import.import_from_url(req.url, req.category, req.title, req.description)
+    return m1_web_import.import_from_url(req.url, req.category, req.title, req.description,
+                                         added_by=user["display_name"])
 
 
-@app.post("/api/admin/import-folder", dependencies=[Depends(require_admin)])
-def import_folder():
+@app.post("/api/admin/import-folder")
+def import_folder(user: dict = Depends(require_staff)):
     """Module 1 extension: add everything in knowledge_base/ (files + manifest links)."""
-    return m1_web_import.import_folder()
+    return m1_web_import.import_folder(added_by=user["display_name"])
 
 
-@app.post("/api/admin/reindex", dependencies=[Depends(require_admin)])
+@app.post("/api/admin/reindex", dependencies=[Depends(require_staff)])
 def reindex():
     return m1_documents.reindex_all(reprocess_files=True)
 
 
-@app.get("/api/admin/queries", dependencies=[Depends(require_admin)])
+@app.get("/api/admin/queries", dependencies=[Depends(require_staff)])
 def queries(limit: int = 50):
     return {"stats": pipeline.query_stats(), "recent": pipeline.recent_queries(min(limit, 200))}
 

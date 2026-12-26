@@ -149,7 +149,8 @@ def _slug(text: str) -> str:
 # --------------------------------------------------------------------------
 # Public API
 # --------------------------------------------------------------------------
-def import_from_url(url: str, category: str, title: str | None = None, description: str = "") -> dict:
+def import_from_url(url: str, category: str, title: str | None = None, description: str = "",
+                    added_by: str = "") -> dict:
     if category not in config.CATEGORIES:
         raise DocumentError(f"Unknown category '{category}'.")
     source = url.strip()
@@ -181,7 +182,7 @@ def import_from_url(url: str, category: str, title: str | None = None, descripti
         filename = f"{_slug(title or urlparse(source).path)}.md"
 
     desc = description.strip() or f"Imported from {source}"
-    return add_document(filename, data, category, title=title, description=desc[:500])
+    return add_document(filename, data, category, title=title, description=desc[:500], added_by=added_by)
 
 
 # --------------------------------------------------------------------------
@@ -196,7 +197,7 @@ def _skip(path: Path) -> bool:
     )
 
 
-def import_folder(folder: Path | None = None) -> dict:
+def import_folder(folder: Path | None = None, added_by: str = "") -> dict:
     """
     Add every file in the knowledge base folder, plus every link listed in its
     manifest.json, to the knowledge base. Documents already present (same
@@ -234,7 +235,8 @@ def import_folder(folder: Path | None = None) -> dict:
         )
         try:
             doc = add_document(path.name, path.read_bytes(), category,
-                               title=meta.get("title"), description=meta.get("description", ""))
+                               title=meta.get("title"), description=meta.get("description", ""),
+                               added_by=added_by)
             report["added"].append({"source": rel, "title": doc["title"], "chunks": doc["num_chunks"]})
         except DocumentError as exc:
             bucket = "skipped" if exc.status_code == 409 else "failed"
@@ -243,7 +245,8 @@ def import_folder(folder: Path | None = None) -> dict:
     for link in manifest.get("links", []):
         url = link.get("url", "")
         try:
-            doc = import_from_url(url, link.get("category", "Other"), link.get("title"), link.get("description", ""))
+            doc = import_from_url(url, link.get("category", "Other"), link.get("title"), link.get("description", ""),
+                                  added_by=added_by)
             report["added"].append({"source": url, "title": doc["title"], "chunks": doc["num_chunks"]})
         except DocumentError as exc:
             bucket = "skipped" if exc.status_code == 409 else "failed"

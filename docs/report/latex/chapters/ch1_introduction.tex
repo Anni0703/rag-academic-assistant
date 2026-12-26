@@ -1,0 +1,105 @@
+%% =====================================================================
+%%  CHAPTER 1: INTRODUCTION
+%% =====================================================================
+\chapter{Introduction}
+
+\section{Overview}
+
+Colleges and universities produce and maintain a large amount of academic material: programme structures and syllabi, examination rules, academic calendars, notices and office orders, fee and scholarship details, hostel and transport information, and policies such as anti-ragging and grievance redressal. At Dev Bhoomi Uttarakhand University (DBUU), as at most institutions, this material is published in different places, including the university website, PDF documents shared through Google Drive, the student portal and physical notice boards. A student who wants to know something simple, such as the minimum attendance needed to sit an examination or the subjects of the fifth semester, often has to search several sources or ask a faculty member or the office.
+
+Conventional search tools do not solve this problem well. Keyword search returns whole documents or matching lines rather than a direct answer, and it fails when the words used by the student differ from the words used in the document. Large Language Models (LLMs) such as GPT-3 (Brown et al., 2020) and LLaMA (Touvron et al., 2023) can understand questions written in everyday language and reply fluently, but their knowledge comes only from their training data. They have never seen the internal documents of a particular university, so their answers to institution-specific questions can be outdated, invented or about a different university (Li et al., 2023).
+
+Retrieval-Augmented Generation (RAG) addresses this limitation by combining an LLM with a search step (Lewis et al., 2020). Before the model answers, the system retrieves the passages most relevant to the question from a trusted collection of documents and gives them to the model as context. The model is instructed to answer only from that context. As a result, the answer reflects the institution's own, current documents, and the passages used can be shown to the reader as evidence.
+
+This project, titled \textbf{``\projecttitle''}, applies the RAG approach to academic information at DBUU. The developed system lets students ask questions in plain language through a web-based chat interface. It finds the relevant passages in a knowledge base of official university documents, and an LLM writes a short answer grounded in those passages, with numbered citations that link back to the source documents. If the documents do not contain the answer, the assistant says so instead of guessing. Faculty and staff sign in with their own accounts to maintain the knowledge base, where new documents can be uploaded or added from a link and become searchable within seconds, and an analytics dashboard shows them what students ask.
+
+\section{Problem Statement}
+
+Although academic information is available in many forms within the university, students lack a single, reliable channel through which they can ask a question in plain language and receive an accurate answer drawn from official sources. This leads to the following specific problems:
+
+\begin{itemize}
+  \item \textbf{Scattered information:} syllabi, examination rules, academic calendars, notices and policies are spread across several documents, portals and notice boards, so students must search multiple sources to find a single fact.
+  \item \textbf{Limited search:} existing search mechanisms expect the user to identify the right document first and then find the required detail manually, and keyword search fails when the student's wording differs from the document's wording.
+  \item \textbf{Unreliable chatbots:} a generic LLM-based chatbot responds fluently, but without access to institution-specific sources it may state invented, outdated or unverified facts.
+  \item \textbf{Repeated queries:} faculty and administrative staff spend considerable time answering routine questions whose answers are already documented.
+\end{itemize}
+
+There is therefore a need for an academic query system that understands natural-language questions, retrieves relevant information from authorised university documents, and produces answers that stay grounded in that information and show where it came from.
+
+\section{Objectives}
+
+The objectives of the project, as defined in the approved synopsis, are:
+
+\begin{enumerate}
+  \item To develop an intelligent conversational assistant capable of understanding natural-language academic queries.
+  \item To implement a Retrieval-Augmented Generation (RAG) pipeline for retrieving relevant information from academic documents.
+  \item To integrate an LLM for generating meaningful and context-aware responses using the retrieved information.
+  \item To create an academic knowledge base containing relevant institutional and course-related documents.
+  \item To reduce unsupported and irrelevant responses by grounding generated answers in retrieved academic content.
+  \item To provide a user-friendly interface through which students can ask academic questions and receive relevant responses.
+\end{enumerate}
+
+All six objectives have been met by the developed system. Chapter~3 describes how each was implemented and Chapter~4 reports how well the system performs.
+
+\section{Scope of the Project}
+
+The system is intended for use within a single institution and serves three groups of users: students, faculty and academic staff. Its functional boundaries are:
+
+\begin{itemize}
+  \item Answering natural-language questions about the programme structure and syllabus, examination rules, the academic calendar, notices, academic regulations, fees and scholarships, and campus and student services.
+  \item Uploading, organising, updating and deleting the documents that form the authorised knowledge base, including documents added directly from the university website or from Google Drive links.
+  \item Text extraction (including optical character recognition for scanned documents), semantic search and context extraction using a vector index.
+  \item Answer generation by an LLM that uses only the information present in the knowledge base and cites its sources.
+  \item The system does not replace faculty members or university authorities where an official decision is needed; in such cases it advises the student to contact the relevant office.
+\end{itemize}
+
+The knowledge base used in this work contains 23 official DBUU documents. The architecture allows further departments, programmes and documents to be added without changes to the code.
+
+\section{Applications of the Academic Query Assistant}
+
+The following user groups benefit most directly from the system:
+
+\textbf{Students:} Students can ask questions at any time in their own words, including short follow-up questions and mixed Hindi--English (Hinglish) phrasing, and receive an answer in about a second together with the exact passages it is based on. This saves the time spent searching through notices and PDF documents and makes the answer easy to verify.
+
+\textbf{Faculty and administrative staff:} Routine questions about dates, rules, fees and procedures can be answered by the assistant, reducing the number of repeated queries that reach faculty and office staff. The analytics dashboard shows which questions could not be answered, which indicates the documents that should be added next.
+
+\textbf{University administration:} When a new notice or a revised calendar is issued, staff add it to the knowledge base and the assistant immediately answers from the new document. This keeps the information given to students consistent with official sources.
+
+\textbf{Prospective students:} A public version of the assistant could answer admission, eligibility, fee, scholarship and hostel questions from the same official documents.
+
+\section{Work Plan and Timeline}
+
+The project was carried out over four months, following the work plan of the synopsis. Figure~\ref{fig:gantt} shows the timeline of the activities; all activities have been completed.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=2.45cm, y=0.5cm, font=\small]
+  % month columns
+  \foreach \m in {1,2,3,4} {
+    \fill[boxgrey] (\m-1+0.02, 0.15) rectangle (\m-0.02, -12.85);
+    \node[font=\small\bfseries] at (\m-0.5, 0.75) {Month \m};
+  }
+  \foreach \row/\name/\s/\e/\col in {
+      1/Problem identification/0/0.5/lineblue,
+      2/Literature review/0.2/1.5/lineblue,
+      3/Requirement analysis/1/1.6/linegreen,
+      4/System design/1.2/2/linegreen,
+      5/Document collection/1.2/2.2/linegreen,
+      6/RAG pipeline development/1.5/3/lineyellow,
+      7/LLM integration/2.2/3/lineyellow,
+      8/Frontend and backend/2.3/3.3/lineyellow,
+      9/Testing and evaluation/2.6/3.6/linepurple,
+      10/Enhancements (version 1.2)/3.3/3.9/linepurple,
+      11/Documentation (report)/3.2/4/lineorange,
+      12/Final presentation/3.7/4/lineorange} {
+    \node[anchor=east, font=\footnotesize] at (-0.08, -\row+0.35) {\name};
+    \fill[\col, rounded corners=2pt] (\s, -\row+0.1) rectangle (\e, -\row+0.6);
+  }
+\end{tikzpicture}
+\caption{Work plan and timeline of the project}
+\label{fig:gantt}
+\end{figure}
+
+\section{Organisation of the Report}
+
+The remainder of this report is organised as follows. Chapter~2 reviews the literature on large language models, retrieval-augmented generation, dense retrieval and vector search, and identifies the research gaps addressed by this project. Chapter~3 presents the proposed methodology, including the system architecture, the six modules, the algorithms and the technologies used. Chapter~4 describes the knowledge base and the test set, and reports the experimental results for retrieval quality, answer quality and response time, together with an analysis of the errors. Chapter~5 concludes the report and outlines the future scope of the work.

@@ -1,16 +1,36 @@
 // Small wrapper around the FastAPI backend (see app/main.py for the endpoints).
 
-const ADMIN_KEY = "aqa-admin-key";
+// Staff session: { token, expires_at, user } from POST /api/auth/login.
+// Kept in sessionStorage, so it ends when the browser tab is closed.
+const SESSION_KEY = "aqa-staff-session";
 
-export const adminKey = {
-  get: () => sessionStorage.getItem(ADMIN_KEY) || "",
-  set: (k) => sessionStorage.setItem(ADMIN_KEY, k),
-  clear: () => sessionStorage.removeItem(ADMIN_KEY),
+export const session = {
+  get() {
+    try {
+      return JSON.parse(sessionStorage.getItem(SESSION_KEY)) || null;
+    } catch {
+      return null;
+    }
+  },
+  set(value) {
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(value));
+    } catch {
+      /* storage unavailable: the session lasts until the page reloads */
+    }
+  },
+  clear() {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      /* ignore */
+    }
+  },
 };
 
 async function request(path, { method = "GET", body, admin = false, form = false } = {}) {
   const headers = {};
-  if (admin) headers["X-Admin-Key"] = adminKey.get();
+  if (admin) headers.Authorization = `Bearer ${session.get()?.token || ""}`;
   if (body && !form) headers["Content-Type"] = "application/json";
 
   let res;
@@ -43,7 +63,17 @@ export const api = {
     request(`/api/documents/${id}`, { method: "PATCH", body: formData, admin: true, form: true }),
   remove: (id) => request(`/api/documents/${id}`, { method: "DELETE", admin: true }),
 
-  login: (password) => request("/api/admin/login", { method: "POST", body: { password } }),
+  login: (username, password) => request("/api/auth/login", { method: "POST", body: { username, password } }),
+  logout: () => request("/api/auth/logout", { method: "POST", admin: true }),
+  me: () => request("/api/auth/me", { admin: true }),
+  changePassword: (current_password, new_password) =>
+    request("/api/auth/change-password", { method: "POST", body: { current_password, new_password }, admin: true }),
+  staffList: () => request("/api/admin/staff", { admin: true }),
+  staffCreate: (body) => request("/api/admin/staff", { method: "POST", body, admin: true }),
+  staffUpdate: (id, body) => request(`/api/admin/staff/${id}`, { method: "PATCH", body, admin: true }),
+  staffDelete: (id) => request(`/api/admin/staff/${id}`, { method: "DELETE", admin: true }),
+  analytics: (days) =>
+    request(`/api/admin/analytics?days=${days}&tz=${-new Date().getTimezoneOffset()}`, { admin: true }),
   importFolder: () => request("/api/admin/import-folder", { method: "POST", admin: true }),
   importUrl: (body) => request("/api/admin/import-url", { method: "POST", body, admin: true }),
   reindex: () => request("/api/admin/reindex", { method: "POST", admin: true }),
@@ -140,6 +170,11 @@ export function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function formatDateTime(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
 export function formatDate(iso) {

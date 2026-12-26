@@ -1,0 +1,197 @@
+%% =====================================================================
+%%  Project Report: RAG-Powered Intelligent Academic Query Assistant Using LLM
+%%  Dev Bhoomi Uttarakhand University, B.Tech CSE (prescribed DBUU format)
+%%  Compile with pdfLaTeX (Overleaf default). Run twice for the contents pages.
+%% =====================================================================
+\documentclass[12pt,a4paper,oneside]{report}
+
+%% ---------- Page layout and fonts (as in the prescribed format) -------
+\usepackage[a4paper,left=1.5in,right=1in,top=1in,bottom=1in,footskip=0.5in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{times}                 % Times Roman body text, as in the format
+\usepackage{setspace}
+\onehalfspacing
+\usepackage[protrusion=false]{microtype}
+\setlength{\parindent}{0pt}      % paragraphs are not indented in the format
+\setlength{\parskip}{6pt}        % small gap between paragraphs
+\setlength{\emergencystretch}{3em}
+
+%% ---------- Packages ---------------------------------------------------
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{tocloft}
+\usepackage{caption}
+\usepackage{array}
+\usepackage{float}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.misc,shapes.multipart,fit,calc,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks]{hyperref}
+
+%% ---------- Colours used by the format --------------------------------
+\definecolor{rulecolor}{RGB}{79,129,189}     % rule under every heading
+\definecolor{captioncolor}{RGB}{31,73,125}   % figure and table captions
+% colours for diagrams
+\definecolor{boxblue}{RGB}{218,232,252}
+\definecolor{lineblue}{RGB}{108,142,191}
+\definecolor{boxgreen}{RGB}{213,232,212}
+\definecolor{linegreen}{RGB}{130,179,102}
+\definecolor{boxyellow}{RGB}{255,242,204}
+\definecolor{lineyellow}{RGB}{214,182,86}
+\definecolor{boxpurple}{RGB}{225,213,231}
+\definecolor{linepurple}{RGB}{150,115,166}
+\definecolor{boxred}{RGB}{248,206,204}
+\definecolor{linered}{RGB}{184,84,80}
+\definecolor{boxorange}{RGB}{255,230,204}
+\definecolor{lineorange}{RGB}{215,155,0}
+\definecolor{boxgrey}{RGB}{240,240,240}
+\definecolor{barnavy}{RGB}{31,73,125}
+\definecolor{barlight}{RGB}{155,180,214}
+\definecolor{bargrey}{RGB}{190,190,190}
+\definecolor{barmid}{RGB}{108,142,191}
+\definecolor{bargreen}{RGB}{84,130,53}
+
+%% ---------- Project details (edit here) --------------------------------
+\newcommand{\projecttitle}{RAG-Powered Intelligent Academic Query Assistant Using LLM}
+\newcommand{\studentone}{Ananya Mishra}
+\newcommand{\studentoneid}{24BTCSE0196}
+\newcommand{\studenttwo}{Praneet Sahay}
+\newcommand{\studenttwoid}{24BTCSE0203}
+\newcommand{\guidename}{Mr. Abhishek Sharma}
+\newcommand{\guidedesignation}{Assistant Professor}
+\newcommand{\hodname}{Mr. Dhajvir Singh Rai}
+\newcommand{\submissionmonth}{DECEMBER 2026}
+\newcommand{\hybridweight}{0.15}   % keyword weight used by hybrid search (HYBRID_WEIGHT)
+
+%% ---------- Heading styles ---------------------------------------------
+% Front-matter heading: centred, bold, upper case, blue rule underneath
+\newcommand{\headingrule}{{\color{rulecolor}\rule{\textwidth}{0.8pt}}}
+\newcommand{\frontheading}[1]{%
+  \begingroup\centering\large\bfseries\MakeUppercase{#1}\par\endgroup
+  \vspace{-13pt}\noindent\headingrule\par\vspace{14pt}}
+% Front-matter page that also appears in the table of contents
+\newcommand{\frontchapter}[2]{%
+  \clearpage\phantomsection\addcontentsline{toc}{chapter}{#2}\frontheading{#1}}
+
+% Chapter: "CHAPTER 1" and the title on the next line, then the blue rule
+\titleformat{\chapter}[display]
+  {\normalfont\large\bfseries\centering}
+  {\MakeUppercase{\chaptertitlename}\ \thechapter}
+  {3pt}
+  {\MakeUppercase}
+  [\vspace{-9pt}\headingrule]
+\titlespacing*{\chapter}{0pt}{-30pt}{6pt}
+\titleformat{\section}{\normalfont\normalsize\bfseries}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{16pt}{8pt}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{12pt}{6pt}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{1}
+
+%% ---------- Captions: blue, small, "Figure 4.1 Caption" ----------------
+\captionsetup{font={small,color=captioncolor},labelfont={color=captioncolor},
+  labelsep=space,justification=centering,singlelinecheck=true}
+\captionsetup[table]{skip=6pt}
+\captionsetup[figure]{skip=8pt}
+
+%% ---------- Table of contents, list of figures, list of tables ---------
+\renewcommand{\cftchapfont}{\bfseries}
+\renewcommand{\cftchappagefont}{\bfseries}
+\renewcommand{\cftchapleader}{\bfseries\cftdotfill{\cftdotsep}}
+\renewcommand{\cftchappresnum}{CHAPTER }
+\renewcommand{\cftchapaftersnum}{:}
+\newlength{\chapnumbox}
+\settowidth{\chapnumbox}{\bfseries CHAPTER 9:\ }
+\setlength{\cftchapnumwidth}{\chapnumbox}
+\setlength{\cftbeforechapskip}{7pt}
+\setlength{\cftsecindent}{17.6pt}
+\setlength{\cftsecnumwidth}{2.2em}
+\renewcommand{\cftfigpresnum}{Figure }
+\renewcommand{\cfttabpresnum}{Table }
+\newlength{\fignumbox}
+\settowidth{\fignumbox}{Figure 4.10\quad}
+\setlength{\cftfignumwidth}{\fignumbox}
+\setlength{\cfttabnumwidth}{\fignumbox}
+\setlength{\cftfigindent}{0pt}
+\setlength{\cfttabindent}{0pt}
+\setlength{\cftbeforefigskip}{0pt}
+\setlength{\cftbeforetabskip}{0pt}
+
+%% ---------- Lists and tables -------------------------------------------
+\setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+%% ---------- Diagram styles ---------------------------------------------
+\tikzset{
+  box/.style={draw, rounded corners=3pt, line width=0.8pt, align=center, font=\small,
+              inner sep=5pt, minimum height=9mm,
+              execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+  bluebox/.style={box, fill=boxblue, draw=lineblue},
+  greenbox/.style={box, fill=boxgreen, draw=linegreen},
+  yellowbox/.style={box, fill=boxyellow, draw=lineyellow},
+  purplebox/.style={box, fill=boxpurple, draw=linepurple},
+  redbox/.style={box, fill=boxred, draw=linered},
+  orangebox/.style={box, fill=boxorange, draw=lineorange},
+  terminal/.style={draw=black!60, fill=boxgrey, rounded rectangle, line width=0.8pt,
+              font=\small, minimum height=8mm, minimum width=28mm, align=center},
+  decision/.style={diamond, aspect=2.6, draw=lineorange, fill=boxorange, line width=0.8pt,
+              font=\small, align=center, inner sep=1pt},
+  io/.style={trapezium, trapezium left angle=72, trapezium right angle=108, draw=lineblue,
+              fill=boxblue, line width=0.8pt, font=\small, align=center, minimum height=9mm,
+              inner xsep=2pt},
+  arrow/.style={-{Stealth[length=2.6mm]}, line width=0.8pt, draw=black!75},
+  lbl/.style={font=\footnotesize\itshape, inner sep=2pt},
+}
+
+% Float placement: allow larger floats with text, and start float-only pages at the top
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.75}
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{12pt plus 1fil}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+
+\begin{document}
+
+%% ===================== FRONT MATTER (roman page numbers) ==============
+\pagenumbering{roman}
+\input{frontmatter/title}
+\input{frontmatter/declaration}
+\input{frontmatter/certificate}
+\input{frontmatter/abstract}
+\input{frontmatter/acknowledgement}
+
+\frontchapter{Table of Contents}{Contents}
+{\makeatletter\@starttoc{toc}\makeatother}
+
+\frontchapter{List of Figures}{List of Figures}
+{\makeatletter\@starttoc{lof}\makeatother}
+
+\frontchapter{List of Tables}{List of Tables}
+{\makeatletter\@starttoc{lot}\makeatother}
+
+%% ===================== CHAPTERS (arabic page numbers) =================
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/ch1_introduction}
+\input{chapters/ch2_literature_review}
+\input{chapters/ch3_methodology}
+\input{chapters/ch4_results}
+\input{chapters/ch5_conclusion}
+
+%% ===================== REFERENCES =====================================
+\input{chapters/references}
+
+\end{document}

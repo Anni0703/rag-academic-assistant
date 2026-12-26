@@ -1,0 +1,107 @@
+%% =====================================================================
+%%  CHAPTER 2: LITERATURE REVIEW
+%% =====================================================================
+\chapter{Literature Review}
+
+A review of existing academic information systems and of related research in natural language processing and information retrieval shows that the techniques needed for an academic question-answering assistant are well established, but are rarely combined into a system built around one institution's own documents. This chapter reviews the main lines of work that the project builds on.
+
+\section{Large Language Models}
+
+The Transformer architecture introduced by Vaswani et al.\ (2017) replaced recurrent networks with self-attention, allowing every word in a sequence to be related directly to every other word and making training on very large text collections practical. Transformers operate on subword tokens produced by tokenizers such as SentencePiece (Kudo \& Richardson, 2018), which lets them handle rare words and mixed-language text. The architecture became the basis of modern language models. BERT (Devlin et al., 2019) showed that a Transformer encoder pre-trained on unlabelled text could be fine-tuned for a wide range of language understanding tasks, while GPT-3 (Brown et al., 2020) showed that a large decoder-only model could perform new tasks from a few examples given in the prompt. Open models such as LLaMA (Touvron et al., 2023) made comparable capabilities available outside a few companies, and instruction tuning with human feedback (Ouyang et al., 2022) turned these models into assistants that follow natural-language instructions.
+
+Despite their fluency, LLMs store knowledge implicitly in their parameters. They cannot know documents that were not in their training data, their knowledge stops at the time of training, and they are known to produce fluent but unsupported statements, often called hallucinations. Li et al.\ (2023) built a large benchmark for measuring such hallucinations and found that even strong models frequently generate content that cannot be verified from the given information. For an academic assistant, where a wrong date or rule can mislead a student, this is the central weakness to overcome.
+
+\section{Retrieval-Augmented Generation}
+
+Lewis et al.\ (2020) proposed Retrieval-Augmented Generation (RAG), which combines a language model's parametric memory with an external, non-parametric memory reached through retrieval. For each input, a retriever selects relevant passages from a document collection and the generator conditions its output on them. RAG improved results on knowledge-intensive tasks such as open-domain question answering and, importantly, allowed the knowledge to be updated by changing the documents rather than retraining the model. Izacard and Grave (2021) showed that generative readers answer more accurately when they are given several retrieved passages at once, which supports passing the top few passages to the model rather than only the single best one.
+
+Gao et al.\ (2023) surveyed RAG for large language models and described it in terms of three core components: retrieval, augmentation (how the retrieved context is combined with the question) and generation. They also identified open problems, including retrieval of irrelevant passages, the difficulty of evaluating RAG systems, and the integration of domain-specific knowledge. These problems shaped several design decisions in this project, such as the relevance threshold, the re-ranking step and the evaluation set built from real university questions.
+
+\section{Dense Retrieval and Sentence Embeddings}
+
+Traditional search engines rank documents by keyword overlap. The best-known method, BM25, scores a document by how often the query terms appear in it, adjusted for document length and for how rare each term is across the collection (Robertson \& Zaragoza, 2009). BM25 is fast and strong when the query uses the same words as the document, but it cannot match synonyms or paraphrases. Karpukhin et al.\ (2020) introduced Dense Passage Retrieval, in which questions and passages are encoded into dense vectors by neural networks so that semantically similar texts have similar vectors. Dense retrieval clearly outperformed BM25 on open-domain question answering benchmarks.
+
+Reimers and Gurevych (2019) proposed Sentence-BERT, which fine-tunes BERT in a siamese network so that a whole sentence or passage is mapped to a single fixed-size vector, and similar sentences can be found by cosine similarity. Wang et al.\ (2020) showed with MiniLM that such models can be compressed by knowledge distillation into much smaller networks with little loss of quality. The all-MiniLM-L6-v2 model used in this project combines both ideas: it is a six-layer distilled model trained as a sentence encoder, producing 384-dimensional vectors fast enough to run on an ordinary laptop processor.
+
+\section{Hybrid Retrieval}
+
+Keyword search and dense retrieval fail in different ways. Dense retrieval matches meaning and paraphrases but can miss exact terms such as course codes, numbers and names, which a sentence encoder compresses into a single vector together with everything else. BM25 matches exact words well but cannot recognise a question that uses different words from the document. Hybrid retrieval combines the two so that each covers the other's weaknesses. The simplest method, reciprocal rank fusion, merges the two ranked lists using only the positions of the results (Cormack, Clarke, \& B\"uttcher, 2009). Bruch, Gai and Ingber (2023) compared fusion functions in detail and found that a weighted combination of normalised scores, tuned on a small number of examples, generally performs better than reciprocal rank fusion and is less sensitive to how the scores are distributed. This project uses such a weighted combination: the BM25 score of each passage is scaled to the range 0 to 1 and added, with a small weight, to its semantic similarity.
+
+\section{Vector Similarity Search}
+
+Once passages are represented as vectors, answering a query requires finding the vectors nearest to the query vector. Johnson et al.\ (2021) developed FAISS, a library for efficient similarity search and clustering of dense vectors that supports both exact search and approximate indexes scaling to billions of vectors. For a knowledge base of a few thousand passages, exact inner-product search over normalised vectors (which is equivalent to cosine similarity) takes well under a millisecond, so FAISS gives accurate results without the complexity of approximate indexes.
+
+\section{Text Chunking}
+
+Documents are divided into smaller passages before indexing, because a whole document is too long to match a question precisely or to give to an LLM. Fixed-size chunking cuts the text every $n$ characters; recursive chunking, used by LangChain's text splitter (Chase, 2022), cuts at paragraph, line and sentence boundaries where possible, so that sentences stay whole. Gao et al.\ (2023) note that chunk size is a trade-off between precise matching (small chunks) and context (large chunks), and that an overlap between neighbouring chunks reduces the loss of information at the boundaries.
+
+\section{Grounding and Reducing Hallucination}
+
+Shuster et al.\ (2021) studied knowledge-grounded conversation and showed that adding retrieval to dialogue models substantially reduces hallucinated knowledge while keeping the conversation natural. Together with the findings of Li et al.\ (2023), this shows that grounding the model in retrieved passages, and instructing it to answer only from them, is the most practical way to make LLM answers trustworthy in a specific domain. Citing the passages used also lets the reader check the answer. Frameworks such as LangChain (Chase, 2022) provide standard components for document splitting, prompting and model access, which make such pipelines practical to build.
+
+\section{Evaluation of RAG Systems}
+
+A RAG system can fail at retrieval or at generation, so the two are evaluated separately. Retrieval is measured with ranking metrics against labelled relevant passages, such as Hit@$k$ and the Mean Reciprocal Rank (Karpukhin et al., 2020). Generated answers are judged on correctness, faithfulness to the retrieved context and relevance to the question; the RAGAS framework estimates these automatically by using an LLM as the judge (Es, James, Espinosa-Anke, \& Schockaert, 2023). Because automatic judges can themselves be wrong, this project checks every answer for its expected facts automatically and also reviews each answer by hand.
+
+\section{Existing Academic Information Systems}
+
+Existing institutional systems such as university websites, student ERP portals and notice boards present academic information as static pages and PDF documents with, at most, keyword search. Students must know which document contains the answer. FAQ and rule-based college chatbots answer only predefined questions and fail on new phrasings. General-purpose AI chatbots built on instruction-tuned LLMs (Ouyang et al., 2022) are conversational, but they have no access to the institution's own documents and may give answers that do not apply to a particular university. None of these combines natural-language understanding with answers taken from the institution's official, current documents. Table~\ref{tab:compare} compares these approaches with the system developed in this project.
+
+\begin{table}[!htbp]
+\centering
+\caption{Comparison of existing approaches with the proposed system}
+\label{tab:compare}
+\small
+\begin{tabular}{|L{3.9cm}|C{2.0cm}|C{2.0cm}|C{2.2cm}|C{2.2cm}|}
+\hline
+\textbf{Feature} & \textbf{Website / ERP portal} & \textbf{FAQ chatbot} & \textbf{General AI chatbot} & \textbf{Proposed system} \\ \hline
+Questions in plain language & No & Limited & Yes & Yes \\ \hline
+Uses the institution's own documents & Yes & Partly & No & Yes \\ \hline
+Gives a direct answer & No & Yes & Yes & Yes \\ \hline
+Shows the source of the answer & -- & No & No & Yes \\ \hline
+Refuses when the answer is unknown & -- & Yes & Rarely & Yes \\ \hline
+Updated by staff without coding & Yes & No & No & Yes \\ \hline
+Reads scanned documents & No & No & -- & Yes (OCR) \\ \hline
+Shows staff what students ask & No & Limited & No & Yes \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Summary of Literature}
+
+Table~\ref{tab:literature} summarises the main works reviewed and how each is used in the developed system.
+
+\begin{table}[!htbp]
+\centering
+\caption{Summary of the main literature and its use in this project}
+\label{tab:literature}
+\small
+\begin{tabular}{|L{3.3cm}|L{5.3cm}|L{4.6cm}|}
+\hline
+\textbf{Work} & \textbf{Key contribution} & \textbf{Use in this project} \\ \hline
+Vaswani et al.\ (2017) & Transformer architecture based on self-attention & Basis of the embedding model and the LLM \\ \hline
+Lewis et al.\ (2020) & Retrieval-Augmented Generation & Overall system design \\ \hline
+Izacard \& Grave (2021) & Generation from several retrieved passages & Four passages given to the LLM per question \\ \hline
+Karpukhin et al.\ (2020) & Dense retrieval outperforms BM25 & Semantic search; BM25 used as a baseline \\ \hline
+Robertson \& Zaragoza (2009) & BM25 probabilistic relevance framework & Keyword-search baseline in the evaluation \\ \hline
+Reimers \& Gurevych (2019); Wang et al.\ (2020) & Sentence embeddings; distilled MiniLM models & all-MiniLM-L6-v2 passage and query embeddings \\ \hline
+Johnson et al.\ (2021) & FAISS similarity search & Vector index for the 170 passages \\ \hline
+Shuster et al.\ (2021); Li et al.\ (2023) & Retrieval reduces hallucination; hallucination benchmark & Grounded prompt, citations and refusal \\ \hline
+Gao et al.\ (2023) & Survey of RAG and its open problems & Module structure and evaluation design \\ \hline
+Chase (2022) & LangChain framework & Text splitting and LLM client \\ \hline
+Cormack et al.\ (2009); Bruch et al.\ (2023) & Fusion of keyword and dense rankings & Hybrid search (v1.2) \\ \hline
+Es et al.\ (2023) & Automatic evaluation of RAG (RAGAS) & Design of the evaluation \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Research Gaps}
+
+Based on the review, the following gaps were identified, together with the way the developed system addresses each:
+
+\begin{itemize}
+  \item \textbf{Lack of institution-specific knowledge:} general-purpose LLMs do not contain the institution's own, continuously updated academic information. The system answers from a curated knowledge base of 23 official DBUU documents.
+  \item \textbf{Limited semantic search:} keyword search does not capture the meaning of natural-language questions. The system uses dense sentence embeddings combined with keyword search (hybrid retrieval), and adds number-aware re-ranking because embeddings alone barely distinguish ``semester 1'' from ``semester 5''.
+  \item \textbf{Ungrounded responses:} LLM answers may contain unsupported information. The system instructs the model to answer only from the retrieved passages, to cite them, and to reply ``not found'' when they do not contain the answer.
+  \item \textbf{Fragmented information:} academic information is distributed across many documents and formats, including scanned PDFs. The system extracts text from PDF, Word, text and Markdown files, reads scanned pages with optical character recognition, and searches all documents through one interface.
+  \item \textbf{No accountability or insight for staff:} existing systems give staff no view of what students ask or which questions go unanswered. The system has individual staff accounts with roles, records who added each document, and provides an analytics dashboard of the questions asked.
+  \item \textbf{No updatable knowledge pipeline:} a practical assistant needs a knowledge base that staff can keep current. The system provides a staff dashboard through which documents are added from a file or a link, edited or deleted, and indexed immediately without restarting the application.
+\end{itemize}

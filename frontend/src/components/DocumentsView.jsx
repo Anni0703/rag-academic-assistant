@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { adminKey, api, categoryMeta } from "../api.js";
+import { api, categoryMeta } from "../api.js";
+import ChangePassword from "./ChangePassword.jsx";
 import Icon from "./icons.jsx";
 import DocumentTable from "./DocumentTable.jsx";
-import QueryLog from "./QueryLog.jsx";
 import UploadForm from "./UploadForm.jsx";
 
 function StaffSignIn({ onSignedIn }) {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -15,12 +16,9 @@ function StaffSignIn({ onSignedIn }) {
     setBusy(true);
     setError("");
     try {
-      await api.login(password);
-      adminKey.set(password);
-      onSignedIn();
+      onSignedIn(await api.login(username, password));
     } catch (err) {
       setError(err.message);
-    } finally {
       setBusy(false);
     }
   }
@@ -29,35 +27,47 @@ function StaffSignIn({ onSignedIn }) {
     <form className="panel signin" onSubmit={submit}>
       <div>
         <h3 className="panel-title">Staff sign-in</h3>
-        <p className="panel-text">Faculty and academic staff can sign in to add, update or remove documents.</p>
+        <p className="panel-text">Faculty and academic staff sign in with their own account to manage documents.</p>
       </div>
       <div className="signin-row">
-        <label htmlFor="admin-pass" className="visually-hidden">Staff password</label>
+        <label htmlFor="staff-user" className="visually-hidden">Username</label>
         <input
-          id="admin-pass"
+          id="staff-user"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="Username"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <label htmlFor="staff-pass" className="visually-hidden">Password</label>
+        <input
+          id="staff-pass"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Staff password"
+          placeholder="Password"
           autoComplete="current-password"
         />
-        <button className="button button-primary" disabled={busy || !password}>
+        <button className="button button-primary" disabled={busy || !username || !password}>
           {busy ? "Signing in…" : "Sign in"}
         </button>
       </div>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <p className="form-error signin-error" role="alert">{error}</p>}
     </form>
   );
 }
 
-export default function DocumentsView({ meta, health, onChanged }) {
+export default function DocumentsView({ meta, health, staff, onChanged, onSignIn, onSignOut, onUserUpdated, onAuthError }) {
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [isStaff, setIsStaff] = useState(Boolean(adminKey.get()));
   const [reindexState, setReindexState] = useState({ busy: false, message: "", confirm: false });
-  const [logVersion, setLogVersion] = useState(0);
   const [folderState, setFolderState] = useState({ busy: false, report: null, error: "" });
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordSaved, setPasswordSaved] = useState(false);
+
+  const isStaff = Boolean(staff && !staff.must_change_password);
 
   const load = useCallback(async () => {
     try {
@@ -77,15 +87,7 @@ export default function DocumentsView({ meta, health, onChanged }) {
   const changed = useCallback(() => {
     load();
     onChanged();
-    setLogVersion((v) => v + 1);
   }, [load, onChanged]);
-
-  function onAuthError(err) {
-    if (err.status === 401) {
-      adminKey.clear();
-      setIsStaff(false);
-    }
-  }
 
   async function reindex() {
     setReindexState({ busy: true, message: "", confirm: false });
@@ -142,8 +144,44 @@ export default function DocumentsView({ meta, health, onChanged }) {
         )}
       </section>
 
+      {staff && staff.must_change_password && (
+        <ChangePassword required onDone={onUserUpdated} onCancel={onSignOut} onAuthError={onAuthError} />
+      )}
+
+      {isStaff && changingPassword && (
+        <ChangePassword
+          onDone={(user) => {
+            onUserUpdated(user);
+            setChangingPassword(false);
+            setPasswordSaved(true);
+          }}
+          onCancel={() => setChangingPassword(false)}
+          onAuthError={onAuthError}
+        />
+      )}
+
       {isStaff ? (
         <section className="panel staff-panel">
+          <div className="user-bar">
+            <span className="user-chip">
+              <Icon name="user" size={15} />
+              Signed in as <strong>{staff.display_name}</strong>
+              <span className={`role-tag role-${staff.role}`}>{staff.role}</span>
+            </span>
+            <span className="staff-actions">
+              {passwordSaved && <span className="form-saved" role="status">Password changed</span>}
+              <button
+                className="link-button"
+                onClick={() => {
+                  setPasswordSaved(false);
+                  setChangingPassword((v) => !v);
+                }}
+              >
+                Change password
+              </button>
+              <button className="link-button" onClick={onSignOut}>Sign out</button>
+            </span>
+          </div>
           <div className="staff-head">
             <h3 className="panel-title">Add a document</h3>
             <div className="staff-actions">
@@ -173,15 +211,6 @@ export default function DocumentsView({ meta, health, onChanged }) {
                   <Icon name="refresh" size={15} /> {reindexState.busy ? "Re-indexing…" : "Re-index knowledge base"}
                 </button>
               )}
-              <button
-                className="link-button"
-                onClick={() => {
-                  adminKey.clear();
-                  setIsStaff(false);
-                }}
-              >
-                Sign out
-              </button>
             </div>
           </div>
           {reindexState.message && <p className="form-note" role="status">{reindexState.message}</p>}
@@ -206,7 +235,7 @@ export default function DocumentsView({ meta, health, onChanged }) {
           <UploadForm meta={meta} onUploaded={changed} onAuthError={onAuthError} />
         </section>
       ) : (
-        <StaffSignIn onSignedIn={() => setIsStaff(true)} />
+        !staff && <StaffSignIn onSignedIn={onSignIn} />
       )}
 
       <section className="panel">
@@ -223,7 +252,6 @@ export default function DocumentsView({ meta, health, onChanged }) {
         )}
       </section>
 
-      {isStaff && <QueryLog key={logVersion} onAuthError={onAuthError} />}
     </div>
   );
 }

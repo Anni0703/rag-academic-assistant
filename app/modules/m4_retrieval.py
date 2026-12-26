@@ -8,13 +8,19 @@ chunks from the FAISS vector database.
 Steps (Figure 4.4 of the synopsis):
     validate query -> (follow-up handling) -> query embedding
     -> similarity search (top-k) -> relevance threshold -> relevant context
+Hybrid search (v1.2): a BM25 keyword index over the same passages adds candidates that
+share the question's exact words, and its normalised score is added to the semantic
+score with weight HYBRID_WEIGHT. The relevance threshold still uses the semantic score.
 If nothing passes the threshold, the caller tells the student that the
 information is not in the knowledge base instead of guessing.
 """
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import asdict, dataclass
+
+import numpy as np
 
 from app import config
 from app.database import get_conn
@@ -39,6 +45,7 @@ class RetrievedChunk:
     chunk_index: int = 0
     expanded: bool = False   # True if added because the passage before it continues here
     boost: float = 0.0       # re-ranking adjustment for semester / unit numbers (see below)
+    keyword: float = 0.0     # normalised BM25 keyword score, 0..1 (hybrid search)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -158,6 +165,69 @@ def ref_adjustment(query_refs: dict[str, set[int]], chunk_text: str) -> float:
     return adjustment
 
 
+# --------------------------------------------------------------------------
+# Keyword index (BM25) for hybrid search
+# --------------------------------------------------------------------------
+def keyword_tokens(text: str) -> list[str]:
+    """Lower-case words and numbers, with "5th sem" / "Semester V" written as "semester 5"."""
+    return re.findall(r"[a-z0-9]+", m3_vector_store.normalize_for_embedding(text).lower())
+
+
+class KeywordIndex:
+    """
+    Okapi BM25 over every passage (document title + passage text).
+    Rebuilt automatically when documents or passages change; for a few thousand
+    passages this takes milliseconds.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._signature = None
+        self._ids: list[int] = []
+        self._bm25 = None
+
+    @staticmethod
+    def _current_signature(conn) -> tuple:
+        row = conn.execute(
+            """SELECT (SELECT COUNT(*) FROM chunks) AS n, (SELECT MAX(id) FROM chunks) AS last,
+                      (SELECT MAX(updated_at) FROM documents) AS updated"""
+        ).fetchone()
+        return (row["n"], row["last"], row["updated"])
+
+    def _refresh(self) -> None:
+        with get_conn() as conn:
+            signature = self._current_signature(conn)
+            if signature == self._signature:
+                return
+            rows = conn.execute(
+                "SELECT c.id, c.text, d.title FROM chunks c JOIN documents d ON d.id = c.document_id ORDER BY c.id"
+            ).fetchall()
+        from rank_bm25 import BM25Okapi
+
+        self._ids = [r["id"] for r in rows]
+        corpus = [keyword_tokens(f"{r['title']} {r['text']}") for r in rows]
+        self._bm25 = BM25Okapi(corpus) if corpus else None
+        self._signature = signature
+
+    def scores(self, query: str, top_n: int) -> dict[int, float]:
+        """{chunk_id: score scaled to 0..1} for the top_n passages with a positive BM25 score."""
+        tokens = keyword_tokens(query)
+        with self._lock:
+            self._refresh()
+            if self._bm25 is None or not tokens:
+                return {}
+            raw = np.asarray(self._bm25.get_scores(tokens), dtype=float)
+            ids = self._ids
+        if raw.size == 0 or raw.max() <= 0:
+            return {}
+        best = float(raw.max())
+        order = np.argsort(-raw)[:top_n]
+        return {ids[i]: float(raw[i]) / best for i in order if raw[i] > 0}
+
+
+_keyword_index = KeywordIndex()
+
+
 def retrieve(
     query: str,
     top_k: int | None = None,
@@ -165,15 +235,27 @@ def retrieve(
     min_score: float | None = None,
     rerank: bool = True,
     expand: bool = True,
+    hybrid: bool | None = None,
+    keyword_weight: float | None = None,
 ) -> tuple[list[RetrievedChunk], float]:
     """
     Return (relevant chunks, best raw score).
     Chunks below `min_score` are dropped, so an empty list means
     "the knowledge base has nothing relevant for this question".
-    `rerank` / `expand` can be switched off to measure what they add (scripts/evaluate.py).
+    `rerank` / `expand` / `hybrid` can be switched off to measure what they add (scripts/evaluate.py).
+
+    Ranking score = semantic similarity + number re-ranking adjustment
+                    + keyword_weight x normalised BM25 score (hybrid search).
+
+    Questions that name a semester / unit / module / chapter number skip the keyword
+    part: BM25 cannot tell "semester 5" from "semester 4" either, and in the evaluation
+    its scores pushed passages about other semesters above the right course table.
+    For those questions the number-aware re-ranking alone decides the order.
     """
     top_k = top_k or config.TOP_K
     min_score = config.MIN_SCORE if min_score is None else min_score
+    hybrid = config.HYBRID_SEARCH if hybrid is None else hybrid
+    weight = config.HYBRID_WEIGHT if keyword_weight is None else keyword_weight
     store = m3_vector_store.get_store()
     if store.count == 0:
         return [], 0.0
@@ -187,24 +269,34 @@ def retrieve(
     hits = store.search(query_vector, fetch_k)
     if not hits:
         return [], 0.0
-
     best_score = hits[0][1]
-    meta = _load_chunks([cid for cid, _ in hits])
+    semantic = dict(hits)
 
+    keyword: dict[int, float] = {}
+    if hybrid and weight > 0 and not query_refs:
+        keyword = _keyword_index.scores(query, max(config.HYBRID_KEYWORD_K, top_k * 3))
+        # Passages found only by keywords still need a semantic score for the threshold.
+        missing = [cid for cid in keyword if cid not in semantic]
+        q = np.asarray(query_vector, dtype="float32")
+        for cid, vec in store.get_vectors(missing).items():
+            semantic[cid] = float(np.dot(vec, q))
+
+    meta = _load_chunks(list(semantic))
     candidates = []
-    for chunk_id, score in hits:
+    for chunk_id, score in semantic.items():
         row = meta.get(chunk_id)
         if row is None or score < min_score:
             continue
         if category and row["category"] != category:
             continue
         boost = ref_adjustment(query_refs, row["text"])
-        candidates.append((score + boost, chunk_id, score, boost, row))
+        kw = keyword.get(chunk_id, 0.0)
+        candidates.append((score + boost + weight * kw, chunk_id, score, boost, kw, row))
     candidates.sort(key=lambda c: c[0], reverse=True)
 
     results: list[RetrievedChunk] = []
     seen_texts: set[str] = set()
-    for _, chunk_id, score, boost, row in candidates:
+    for _, chunk_id, score, boost, kw, row in candidates:
         fingerprint = row["text"][:200]
         if fingerprint in seen_texts:          # skip duplicate passages
             continue
@@ -222,6 +314,7 @@ def retrieve(
                 score=score,
                 chunk_index=row["chunk_index"],
                 boost=round(boost, 3),
+                keyword=round(kw, 3),
             )
         )
         if len(results) >= top_k:

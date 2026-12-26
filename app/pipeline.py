@@ -17,11 +17,18 @@ from app.database import get_conn, now_iso, rows_to_dicts
 from app.modules import m3_vector_store, m4_retrieval, m5_generation
 
 
-def _log_query(question: str, answered: bool, top_score: float | None, mode: str) -> int:
+def _log_query(question: str, answered: bool, top_score: float | None, mode: str,
+               category: str | None = None, top_chunk=None, started: float | None = None) -> int:
+    """Save every question for the staff dashboard (no student identity is stored)."""
+    latency = int((time.perf_counter() - started) * 1000) if started else None
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO query_logs (question, answered, top_score, mode, created_at) VALUES (?, ?, ?, ?, ?)",
-            (question, int(answered), top_score, mode, now_iso()),
+            """INSERT INTO query_logs (question, answered, top_score, mode, created_at, category,
+                                       top_document_id, top_document, top_category, latency_ms)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (question, int(answered), top_score, mode, now_iso(), category,
+             top_chunk.document_id if top_chunk else None, top_chunk.title if top_chunk else None,
+             top_chunk.category if top_chunk else None, latency),
         )
         return cur.lastrowid
 
@@ -41,14 +48,14 @@ def answer_question(
 
     reply = m4_retrieval.small_talk_reply(question)
     if reply:
-        qid = _log_query(question, True, None, "small_talk")
+        qid = _log_query(question, True, None, "small_talk", category, None, started)
         return _response(reply, [], "small_talk", started, grounded=False, query_id=qid)
 
     search_query = m4_retrieval.build_search_query(question, history)
     chunks, top_score = m4_retrieval.retrieve(search_query, category=category)
 
     if not chunks:
-        qid = _log_query(question, False, top_score, "not_found")
+        qid = _log_query(question, False, top_score, "not_found", category, None, started)
         return _response(
             m5_generation.NOT_FOUND_MESSAGE, [], "not_found", started,
             grounded=False, top_score=top_score, query_id=qid,
@@ -56,7 +63,8 @@ def answer_question(
 
     result = m5_generation.generate_answer(question, chunks, history)
     answered = result.answer.strip() != m5_generation.NOT_FOUND_MESSAGE
-    qid = _log_query(question, answered, top_score, result.mode if answered else "not_found")
+    qid = _log_query(question, answered, top_score, result.mode if answered else "not_found",
+                     category, chunks[0] if answered else None, started)
 
     cited = m5_generation.cited_numbers(result.answer)
     sources = []

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api.js";
+import { api, session } from "./api.js";
 import ChatView from "./components/ChatView.jsx";
+import DashboardView from "./components/DashboardView.jsx";
 import DocumentsView from "./components/DocumentsView.jsx";
 import Icon from "./components/icons.jsx";
 
@@ -39,6 +40,7 @@ export default function App() {
   const [health, setHealth] = useState(null);
   const [meta, setMeta] = useState({ categories: [], allowed_extensions: [], max_file_mb: 25 });
   const [offline, setOffline] = useState(false);
+  const [staff, setStaff] = useState(() => session.get()?.user || null);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -53,6 +55,48 @@ export default function App() {
     api.meta().then(setMeta).catch(() => {});
     refreshHealth();
   }, [refreshHealth]);
+
+  // ---- staff session (accounts: app/auth.py)
+  const signIn = useCallback((s) => {
+    session.set(s);
+    setStaff(s.user);
+  }, []);
+
+  const updateUser = useCallback((user) => {
+    const s = session.get();
+    if (s) session.set({ ...s, user });
+    setStaff(user);
+  }, []);
+
+  const endSession = useCallback(() => {
+    session.clear();
+    setStaff(null);
+    setView((v) => (v === "dashboard" ? "documents" : v));
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      /* already signed out on the server */
+    }
+    endSession();
+  }, [endSession]);
+
+  const onAuthError = useCallback(
+    (err) => {
+      if (err?.status === 401) endSession();
+    },
+    [endSession]
+  );
+
+  // A saved session may have expired or been ended by an admin: check it once.
+  useEffect(() => {
+    if (!session.get()) return;
+    api.me().then(updateUser).catch(onAuthError);
+  }, [updateUser, onAuthError]);
+
+  const canUseDashboard = Boolean(staff && !staff.must_change_password);
 
   useEffect(() => {
     const t = setInterval(refreshHealth, health?.ready ? 30000 : 2000);
@@ -80,6 +124,11 @@ export default function App() {
             <Icon name="folder" size={16} /> Documents
             {kb ? <span className="tab-count">{kb.documents}</span> : null}
           </button>
+          {canUseDashboard && (
+            <button className={`tab ${view === "dashboard" ? "is-active" : ""}`} onClick={() => setView("dashboard")}>
+              <Icon name="chart" size={16} /> Dashboard
+            </button>
+          )}
         </nav>
 
         <div className="status"><LlmStatus llm={health?.llm} /></div>
@@ -97,10 +146,21 @@ export default function App() {
       )}
 
       <main className="main">
-        {view === "ask" ? (
-          <ChatView meta={meta} health={health} onOpenDocuments={() => setView("documents")} />
-        ) : (
-          <DocumentsView meta={meta} health={health} onChanged={refreshHealth} />
+        {view === "ask" && <ChatView meta={meta} health={health} onOpenDocuments={() => setView("documents")} />}
+        {view === "documents" && (
+          <DocumentsView
+            meta={meta}
+            health={health}
+            staff={staff}
+            onChanged={refreshHealth}
+            onSignIn={signIn}
+            onSignOut={signOut}
+            onUserUpdated={updateUser}
+            onAuthError={onAuthError}
+          />
+        )}
+        {view === "dashboard" && canUseDashboard && (
+          <DashboardView staff={staff} onAuthError={onAuthError} onUserUpdated={updateUser} />
         )}
       </main>
     </div>

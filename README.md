@@ -13,12 +13,21 @@ INDEXING (Module 1 -> 2 -> 3)                         QUERY (Module 6 -> 4 -> 5)
 upload PDF/DOCX/TXT/MD                                 student question (React UI)
   -> validate type, size, duplicates                     -> validate, handle follow-ups
   -> extract text, clean, split into chunks              -> embed question (same model)
-  -> embed chunks (Sentence-Transformers)                -> FAISS similarity search, top-k
+  -> embed chunks (Sentence-Transformers)                -> FAISS + BM25 hybrid search, top-k
   -> store vectors in FAISS, text in SQLite              -> number-aware re-ranking (semester/unit)
                                                          -> below MIN_SCORE? "not in knowledge base"
                                                          -> prompt = rules + passages + question
                                                          -> LLM answer with [1][2] citations
 ```
+
+## Project documents
+
+| Document | Where |
+| --- | --- |
+| Project report (PDF) and its LaTeX source | [`docs/report/`](docs/report/) |
+| Review II presentation | [`docs/Review_II_Presentation.pdf`](docs/Review_II_Presentation.pdf) (and `.pptx`) |
+| Evaluation results: summary, per-question results, all generated answers | [`docs/evaluation/`](docs/evaluation/) |
+| Deployment guide (small Linux server) | [`deploy/README.md`](deploy/README.md) |
 
 ---
 
@@ -142,15 +151,37 @@ for all of them. Model names change over time; if you get a "model not found" er
 **Students:** "Ask a question" tab. Click a yellow citation number to jump to the passage it came
 from; "Open document" opens the original file. Use "Search in" to limit the search to one category.
 
-**Faculty / staff:** "Documents" tab, then sign in with `ADMIN_PASSWORD` from `.env` (default
-`admin123`, **change it before the demo**). From there you can:
+**Faculty / staff:** "Documents" tab, then sign in with a staff account. On the first start the app
+creates the account `admin` with the password `ADMIN_PASSWORD` from `.env` (default `admin123`); at the
+first sign-in it asks for a new password. Admins add more staff accounts on the **Dashboard** tab.
+From the Documents tab staff can:
 
 - **Add a document:** upload a file, or switch to **Add from a link** and paste a DBUU page, PDF link or Google Drive link. Pick a category; it is indexed immediately.
 - **Edit:** change the title, category or description, or upload a newer version of the file (for example a revised calendar).
 - **Delete:** removes the file, its chunks and its vectors.
 - **Import folder:** adds every file in the project's `knowledge_base/` folder and downloads the links listed in `knowledge_base/manifest.json` (official DBUU syllabus, calendar, notices...). Already-loaded documents are skipped, so it is safe to click again.
 - **Re-index knowledge base:** rebuilds everything. Use this after changing `CHUNK_SIZE`/`CHUNK_OVERLAP`.
-- **Questions students asked:** shows which questions could not be answered, which tells you what documents to add next.
+
+**Dashboard tab (staff, v1.2):** questions per day, share answered from the documents, popular topics
+and documents, questions the documents could not answer (grouped, most frequent first), answers rated
+"not helpful", busiest hours, typical answer time, and the full list of recent questions.
+
+**Staff accounts (v1.2):** every staff member has their own username and password (stored only as a
+salted PBKDF2-SHA256 hash). Roles: **admin** (everything, including accounts) and **staff** (documents
+and dashboard). New accounts get a temporary password that must be changed at first sign-in; five wrong
+passwords lock an account for 15 minutes; sessions expire after 12 hours. Each document records which
+staff member added it.
+
+**Hybrid search (v1.2):** a BM25 keyword index over the same passages is combined with semantic search,
+so passages that share the question's exact words (for example "total credits", "165") rank higher. Set
+`HYBRID_WEIGHT` in `.env` (0 = semantic only). Questions that name a semester, unit, module or chapter number
+skip the keyword part, because keyword scores cannot tell "semester 5" from "semester 4"; for those the
+number-aware re-ranking decides the order.
+
+**Deployment:** the app can run on a free 1 GB Linux server (for example Azure for Students):
+`requirements-deploy.txt` installs it without PyTorch, using ONNX Runtime for the same embedding
+model (`EMBEDDING_BACKEND=onnx`), and `deploy/setup.sh` sets up HTTPS, the service and per-visitor
+question limits. See [`deploy/README.md`](deploy/README.md).
 
 The real knowledge base is `knowledge_base/` (23 official DBUU documents: programme grid, examination
 rules, academic calendar, notices, scholarships, hostel, transport, library, placement, grievance and
@@ -174,44 +205,53 @@ Interactive documentation: **http://127.0.0.1:8000/docs**
 | POST | `/api/documents` | staff | Upload (multipart: file, category, title, description) |
 | PATCH | `/api/documents/{id}` | staff | Update metadata and/or replace the file |
 | DELETE | `/api/documents/{id}` | staff | Delete |
-| POST | `/api/admin/login` | staff | Check the staff password |
-| GET | `/api/admin/search` | staff | `?q=...&k=8&rerank=true&expand=true` shows which passages retrieval picks, with scores (search inspector) |
+| POST | `/api/auth/login` | all | `{username, password}` returns a session token and the staff member |
+| POST | `/api/auth/logout` | staff | Ends the session |
+| GET | `/api/auth/me` | staff | The signed-in staff member |
+| POST | `/api/auth/change-password` | staff | `{current_password, new_password}` |
+| GET / POST | `/api/admin/staff` | admin | List / add staff accounts `{username, display_name, password, role}` |
+| PATCH / DELETE | `/api/admin/staff/{id}` | admin | Change role, (de)activate, set a temporary password, delete |
+| GET | `/api/admin/analytics` | staff | `?days=30&tz=330` dashboard data |
+| GET | `/api/admin/search` | staff | `?q=...&k=8&rerank=true&expand=true&hybrid=true` shows which passages retrieval picks, with scores (search inspector) |
 | POST | `/api/admin/import-folder` | staff | Adds every file in `knowledge_base/` plus the links in its `manifest.json` (skips duplicates) |
 | POST | `/api/admin/import-url` | staff | `{url, category, title?, description?}` downloads a file/Drive link/web page and indexes it |
 | POST | `/api/admin/reindex` | staff | Rebuild the index |
 | GET | `/api/admin/queries` | staff | Query log and statistics |
 
-Staff endpoints need the header `X-Admin-Key: <ADMIN_PASSWORD>`.
+Staff endpoints need the header `Authorization: Bearer <token>` from `/api/auth/login`. For scripts,
+`X-Admin-Key: <ADMIN_PASSWORD>` also works while `ALLOW_ADMIN_KEY_HEADER=true` (turn it off when deployed).
 
 ---
 
 ## 5. Testing and evaluation
 
 ```bash
-python -m pytest -q                    # 41 automated tests (processing, retrieval, full API lifecycle)
+python -m pytest -q                    # 57 automated tests (processing, retrieval, accounts, dashboard, full API)
 python scripts/evaluate.py             # retrieval evaluation, about 1 minute, no LLM calls
+python scripts/evaluate.py --sweep     # hybrid search with different keyword weights
 python scripts/evaluate.py --answers   # also full answers: ~17 min and ~100K Groq tokens (half the free daily limit)
 ```
 
 The test set `scripts/eval_questions.json` has **41 questions with known answers** from the real
 knowledge base (including a follow-up, a Hinglish question and a scanned table) and **9 out-of-scope
-questions** that must be refused. `evaluate.py` compares three retrieval methods and scores the answers.
+questions** that must be refused. `evaluate.py` compares four retrieval methods and scores the answers.
 
-Results of the live run on 22 November 2026 (full report, per-question results and all answers in
+Results of the live run on 11 December 2026 (version 1.2; full report, per-question results and all answers in
 [`docs/evaluation/`](docs/evaluation/)):
 
 | Retrieval method | Hit@1 | Hit@3 | Hit@4 (passages given to the LLM) | MRR@10 |
 |---|---|---|---|---|
 | Keyword search (BM25) | 63% | 73% | 80% | 0.701 |
 | Semantic search (FAISS), no re-ranking | 51% | 80% | 85% | 0.661 |
-| **Full system** (semantic + number-aware re-ranking + next-passage expansion) | 59% | 88% | **98%** | 0.744 |
+| Version 1.0 (semantic + number-aware re-ranking + next-passage expansion) | 59% | 88% | 98% | 0.744 |
+| **Version 1.2** (hybrid keyword + semantic, with re-ranking) | **78%** | **93%** | **100%** | **0.864** |
 
-| Answers (GPT-OSS 120B on Groq) | Result |
-|---|---|
-| All expected facts present | 39/41 (95%); 38/41 (93%) fully correct after manual review |
-| Cited the correct document | 40/41 (98%) |
-| Out-of-scope questions refused | 9/9 (100%) |
-| Response time per answer | median 0.78 s, 95th percentile 1.90 s |
+| Answers (GPT-OSS 120B on Groq) | Version 1.0 | Version 1.2 |
+|---|---|---|
+| All expected facts present | 39/41 (95%) | 40/41 (98%) |
+| Cited the correct document | 40/41 (98%) | 41/41 (100%) |
+| Out-of-scope questions refused | 9/9 (100%) | 9/9 (100%) |
+| Response time per answer | median 0.78 s, 95th pct 1.90 s | median 0.79 s, 95th pct 2.20 s |
 
 Metrics: **Hit@k** is the share of questions whose correct passage is in the top k; **MRR** is the mean
 reciprocal rank of the first correct passage. If real questions come back "not found", lower

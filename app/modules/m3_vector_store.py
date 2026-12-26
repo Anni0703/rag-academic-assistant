@@ -3,6 +3,8 @@ MODULE 3 - Embedding and Vector Database
 ========================================
 Turns text chunks into dense vectors with a Sentence-Transformers model and
 stores them in a FAISS index for fast semantic (meaning-based) search.
+The model runs with PyTorch (default) or, on small servers, with ONNX Runtime
+(EMBEDDING_BACKEND=onnx), which gives the same vectors with far less memory.
 
 Design:
   * Embeddings are L2-normalised, so the inner product used by FAISS equals
@@ -63,6 +65,72 @@ class SentenceTransformerEmbedder:
         return np.asarray(vectors, dtype="float32")
 
 
+class OnnxEmbedder:
+    """
+    The same all-MiniLM-L6-v2 model run with ONNX Runtime instead of PyTorch
+    (EMBEDDING_BACKEND=onnx). It reproduces the Sentence-Transformers pipeline of the
+    model - tokenise (max 256 tokens), transformer, mean pooling over the real tokens,
+    L2 normalisation - but needs about a quarter of the memory, so the app fits on a
+    1 GB server. scripts/check_onnx.py confirms the vectors match the PyTorch ones.
+    """
+
+    MAX_TOKENS = 256          # max_seq_length of all-MiniLM-L6-v2 in Sentence-Transformers
+    FILES = ("onnx/model.onnx", "tokenizer.json")
+
+    def __init__(self, model_name: str):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        folder = self.model_folder(model_name, download=True)
+        self.tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
+        self.tokenizer.enable_truncation(max_length=self.MAX_TOKENS)
+        self.tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = max(1, config.ONNX_THREADS)
+        options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(str(folder / "onnx" / "model.onnx"), options,
+                                            providers=["CPUExecutionProvider"])
+        self.inputs = {i.name for i in self.session.get_inputs()}
+        self.outputs = [o.name for o in self.session.get_outputs()]
+        self.name = model_name
+        self.dim = int(self.embed(["dimension check"]).shape[1])
+        log.info("Loaded embedding model '%s' with ONNX Runtime.", model_name)
+
+    @classmethod
+    def model_folder(cls, model_name: str, download: bool = False):
+        folder = config.MODEL_DIR / model_name.replace("/", "__")
+        missing = [f for f in cls.FILES if not (folder / f).exists()]
+        if missing and download:
+            from huggingface_hub import hf_hub_download
+
+            log.info("Downloading the ONNX version of '%s' (first run only)...", model_name)
+            for name in missing:
+                hf_hub_download(model_name, name, local_dir=str(folder))
+        return folder
+
+    def embed(self, texts: list[str]) -> np.ndarray:
+        batches = []
+        for start in range(0, len(texts), 32):
+            encoded = self.tokenizer.encode_batch(list(texts[start:start + 32]))
+            ids = np.asarray([e.ids for e in encoded], dtype="int64")
+            mask = np.asarray([e.attention_mask for e in encoded], dtype="int64")
+            feeds = {"input_ids": ids, "attention_mask": mask}
+            if "token_type_ids" in self.inputs:
+                feeds["token_type_ids"] = np.zeros_like(ids)
+            result = dict(zip(self.outputs, self.session.run(None, feeds)))
+            if "sentence_embedding" in result:          # export that already pools
+                pooled = result["sentence_embedding"]
+            else:                                       # mean pooling over real tokens
+                hidden = result.get("last_hidden_state", next(iter(result.values())))
+                weights = mask[..., None].astype("float32")
+                pooled = (hidden * weights).sum(axis=1) / np.clip(weights.sum(axis=1), 1e-9, None)
+            norms = np.linalg.norm(pooled, axis=1, keepdims=True)
+            batches.append((pooled / np.clip(norms, 1e-12, None)).astype("float32"))
+        if not batches:
+            return np.zeros((0, getattr(self, "dim", 384)), dtype="float32")
+        return np.vstack(batches)
+
+
 class HashingEmbedder:
     """
     Keyword-hashing embedder used ONLY for automated tests and offline checks
@@ -96,6 +164,8 @@ def get_embedder():
         if _embedder is None:
             if config.EMBEDDING_BACKEND == "hash":
                 _embedder = HashingEmbedder()
+            elif config.EMBEDDING_BACKEND == "onnx":
+                _embedder = OnnxEmbedder(config.EMBEDDING_MODEL)
             else:
                 _embedder = SentenceTransformerEmbedder(config.EMBEDDING_MODEL)
         return _embedder
@@ -225,6 +295,20 @@ class VectorStore:
                 np.asarray([query_vector], dtype="float32"), k
             )
         return [(int(i), float(s)) for i, s in zip(ids[0], scores[0]) if i != -1]
+
+    def get_vectors(self, ids: list[int]) -> dict[int, np.ndarray]:
+        """Stored vectors for the given chunk ids (used to score keyword-search candidates)."""
+        with self._lock:
+            if self.index is None or self.index.ntotal == 0 or not ids:
+                return {}
+            id_map = faiss.vector_to_array(self.index.id_map)
+            position = {int(v): i for i, v in enumerate(id_map)}
+            out = {}
+            for cid in ids:
+                pos = position.get(int(cid))
+                if pos is not None:
+                    out[int(cid)] = self.index.index.reconstruct(pos)
+            return out
 
     def reset(self) -> None:
         with self._lock:

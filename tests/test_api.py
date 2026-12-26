@@ -115,8 +115,9 @@ def test_reindex_and_query_log(client, admin):
 
 
 def test_admin_login(client):
-    assert client.post("/api/admin/login", json={"password": "wrong"}).status_code == 401
-    assert client.post("/api/admin/login", json={"password": "test-pass"}).json() == {"ok": True}
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+    body = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"}).json()
+    assert body["token"] and body["user"]["role"] == "admin"
 
 
 def test_feedback_is_saved_and_counted(client, admin):

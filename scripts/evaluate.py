@@ -1,10 +1,11 @@
 """
 Evaluation of the Academic Query Assistant (for the "Testing and Evaluation" chapter).
 
-1. Retrieval: three methods on the same labelled questions (scripts/eval_questions.json)
+1. Retrieval: four methods on the same labelled questions (scripts/eval_questions.json)
      * Keyword search (BM25)                    - classic baseline
      * Semantic search (Sentence-Transformers + FAISS), no re-ranking
-     * Full system: semantic + number-aware re-ranking + next-passage expansion
+     * Semantic + number-aware re-ranking + next-passage expansion   (v1.0 system)
+     * Hybrid: the above + BM25 keyword score (HYBRID_WEIGHT)        (v1.2 system)
    Metrics: Hit@1, Hit@3, Hit@k (k = TOP_K passages given to the LLM) and MRR@10.
    A passage is correct when it comes from the expected document AND contains the
    expected text. A passage added by next-passage expansion counts at the rank of the
@@ -21,6 +22,7 @@ Evaluation of the Academic Query Assistant (for the "Testing and Evaluation" cha
 Usage, from the project root:
     python scripts/evaluate.py                # retrieval only (no LLM calls, ~1 minute)
     python scripts/evaluate.py --answers      # also full answers (paced for Groq's free tier)
+    python scripts/evaluate.py --sweep        # retrieval with different keyword weights
 Results: data/eval_summary.md, data/eval_results.csv and (with --answers) data/eval_answers.md.
 """
 from __future__ import annotations
@@ -151,6 +153,7 @@ def main() -> None:
     parser.add_argument("--delay", type=float, default=15.0,
                         help="seconds between LLM questions (Groq free tier: 8K tokens/minute)")
     parser.add_argument("--questions", default=str(Path(__file__).with_name("eval_questions.json")))
+    parser.add_argument("--sweep", action="store_true", help="compare keyword weights for hybrid search")
     args = parser.parse_args()
 
     init_db()
@@ -168,33 +171,54 @@ def main() -> None:
 
     print(f"\nEmbedding model : {m3_vector_store.VectorStore._model_id()}")
     print(f"Passages        : {store.count}   MIN_SCORE: {config.MIN_SCORE}   passages per answer (k): {k}\n")
-    print(" BM25 | Sem. | Full | question")
+    if args.sweep:
+        lines = [f"# Hybrid search, keyword weight sweep (current HYBRID_WEIGHT = {config.HYBRID_WEIGHT})", "",
+                 f"| Weight | Hit@1 | Hit@3 | Hit@{k} | MRR@{MRR_DEPTH} |", "|---|---|---|---|---|"]
+        print("\n".join(lines))
+        for w in (0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50):
+            wr = []
+            for item in items:
+                query = m4_retrieval.build_search_query(item["q"], item.get("history"))
+                res, _ = m4_retrieval.retrieve(query, top_k=MRR_DEPTH, min_score=-1.0, hybrid=True, keyword_weight=w)
+                wr.append(rank_of_first_correct([{"title": c.title, "text": c.text, "expanded": c.expanded} for c in res], item))
+            m = retrieval_metrics(wr, k)
+            lines.append(f"| {w:.2f} | {m['hit@1']:.0%} | {m['hit@3']:.0%} | {m[f'hit@{k}']:.0%} | {m['mrr']:.3f} |")
+            print(lines[-1])
+        (config.DATA_DIR / "eval_sweep.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print("Saved data/eval_sweep.md")
+        return
+
+    print(" BM25 | Sem. | S+RR | Hyb. | question")
 
     ranks = {"Keyword search (BM25)": [], "Semantic search (no re-ranking)": [],
-             "Full system (semantic + re-ranking + expansion)": []}
+             "Semantic + re-ranking + expansion (v1.0)": [],
+             "Full system: hybrid keyword + semantic (v1.2)": []}
     rows = []
     for item in items:
         query = m4_retrieval.build_search_query(item["q"], item.get("history"))
         scores = bm25.get_scores(tokenize(query))
         top = sorted(range(len(chunks)), key=lambda i: scores[i], reverse=True)[:MRR_DEPTH]
         bm = [{"title": chunks[i]["title"], "text": chunks[i]["text"]} for i in top]
-        sem, _ = m4_retrieval.retrieve(query, top_k=MRR_DEPTH, min_score=-1.0, rerank=False, expand=False)
-        full, _ = m4_retrieval.retrieve(query, top_k=MRR_DEPTH, min_score=-1.0)
+        sem, _ = m4_retrieval.retrieve(query, top_k=MRR_DEPTH, min_score=-1.0, rerank=False, expand=False,
+                                         hybrid=False)
+        full, _ = m4_retrieval.retrieve(query, top_k=MRR_DEPTH, min_score=-1.0, hybrid=False)
+        hyb, _ = m4_retrieval.retrieve(query, top_k=MRR_DEPTH, min_score=-1.0, hybrid=True)
         as_dicts = lambda lst: [{"title": c.title, "text": c.text, "expanded": c.expanded} for c in lst]
         r = [rank_of_first_correct(bm, item), rank_of_first_correct(as_dicts(sem), item),
-             rank_of_first_correct(as_dicts(full), item)]
+             rank_of_first_correct(as_dicts(full), item), rank_of_first_correct(as_dicts(hyb), item)]
         for name, value in zip(ranks, r):
             ranks[name].append(value)
         print(" " + " | ".join(f"{str(v or '-'):>4}" for v in r) + f" | {item['q']}")
         rows.append({"question": item["q"], "type": item.get("type", ""), "expected_doc": " / ".join(docs_of(item)),
-                     "rank_bm25": r[0] or "-", "rank_semantic": r[1] or "-", "rank_full": r[2] or "-"})
+                     "rank_bm25": r[0] or "-", "rank_semantic": r[1] or "-", "rank_full": r[2] or "-",
+                     "rank_hybrid": r[3] or "-"})
 
     out_rejected = 0
     for q in out_of_scope:
         found, best = m4_retrieval.retrieve(q)
         out_rejected += not found
         rows.append({"question": q, "type": "out of scope", "expected_doc": "(refuse)",
-                     "rank_bm25": "-", "rank_semantic": "-", "rank_full": "-",
+                     "rank_bm25": "-", "rank_semantic": "-", "rank_full": "-", "rank_hybrid": "-",
                      "retrieval_refused": "yes" if not found else f"no (best {best:.2f})"})
 
     ret = {name: retrieval_metrics(v, k) for name, v in ranks.items()}

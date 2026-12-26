@@ -1,0 +1,603 @@
+%% =====================================================================
+%%  CHAPTER 3: PROPOSED METHODOLOGY
+%% =====================================================================
+\chapter{Proposed Methodology}
+
+\section{Proposed Methodology}
+
+The literature review showed that LLMs answer fluently but cannot be trusted with institution-specific facts, and that retrieval of relevant passages is the most effective way to ground their answers. The proposed system therefore follows the Retrieval-Augmented Generation approach and splits the work into two pipelines:
+
+\begin{itemize}
+  \item an \textbf{indexing pipeline}, which runs once for each document when staff add it, and turns the document into searchable passages; and
+  \item a \textbf{query pipeline}, which runs for every question, finds the most relevant passages and has the LLM write an answer from them.
+\end{itemize}
+
+The design follows four principles. First, \textbf{grounding}: the LLM may use only the retrieved passages and must cite them. Second, \textbf{abstention}: when no passage is relevant enough, the system replies that the information is not in the knowledge base rather than letting the model guess. Third, \textbf{updatability}: staff can add, replace or remove documents at any time, and changes take effect immediately. Fourth, \textbf{local processing}: documents, passages, embeddings and the question log stay on the university's own machine; only the question and its retrieved passages are sent to the LLM service.
+
+The overall workflow is: academic document collection $\rightarrow$ text extraction and chunking $\rightarrow$ embedding generation $\rightarrow$ vector storage $\rightarrow$ student question $\rightarrow$ question embedding and semantic retrieval $\rightarrow$ re-ranking and relevance check $\rightarrow$ LLM answer generation $\rightarrow$ answer with citations. The system is divided into the six modules proposed in the synopsis, described in the following sections.
+
+\section{Requirement Analysis}
+
+Before the design, the requirements of the system were collected from the problem statement, the objectives of the synopsis, discussions with the project supervisor and the needs of the two user groups: students, who ask questions, and staff, who maintain the documents. They are divided into functional requirements (what the system must do) and non-functional requirements (how well it must do it).
+
+\begin{table}[!htbp]
+\centering
+\caption{Functional requirements}
+\label{tab:fr}
+\small
+\begin{tabular}{|C{1.1cm}|L{10.6cm}|C{1.6cm}|}
+\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Module} \\ \hline
+FR1 & A student can ask an academic question in plain language and, optionally, limit the search to one topic. & M4, M6 \\ \hline
+FR2 & The system retrieves the passages of the knowledge base that are most relevant to the question. & M3, M4 \\ \hline
+FR3 & The system writes an answer only from the retrieved passages and cites each passage it uses. & M5 \\ \hline
+FR4 & When no relevant passage exists, the system says that the information is not in the knowledge base. & M4, M5 \\ \hline
+FR5 & Short follow-up questions are understood using the previous question. & M4 \\ \hline
+FR6 & A student can open the source document of an answer and rate the answer as helpful or not helpful. & M6 \\ \hline
+FR7 & Staff sign in with their own account before they can change the knowledge base. & Auth \\ \hline
+FR8 & Staff can upload a PDF, Word, text or Markdown document, or add one from a link. & M1 \\ \hline
+FR9 & Staff can edit, replace or delete a document; the change takes effect immediately. & M1 \\ \hline
+FR10 & Text is extracted from every document, using OCR for scanned pages. & M2 \\ \hline
+FR11 & Unsupported files, files above 25 MB and duplicate files are rejected with a clear message. & M1 \\ \hline
+FR12 & Staff can see a dashboard of the questions asked, the topics, and the questions that could not be answered. & Analytics \\ \hline
+FR13 & An admin can add, deactivate and delete staff accounts and set temporary passwords. & Auth \\ \hline
+FR14 & Every question is logged for the dashboard without storing who asked it. & Pipeline \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption{Non-functional requirements}
+\label{tab:nfr}
+\small
+\begin{tabular}{|C{1.3cm}|L{2.8cm}|L{9.2cm}|}
+\hline
+\textbf{ID} & \textbf{Quality} & \textbf{Requirement} \\ \hline
+NFR1 & Performance & A typical answer is returned within two seconds; the search itself takes well under 100 ms. \\ \hline
+NFR2 & Accuracy & Answers contain only information present in the documents and show their sources. \\ \hline
+NFR3 & Reliability & If the LLM service cannot be reached, the system still returns the matching passages. \\ \hline
+NFR4 & Security & Passwords are stored only as salted hashes; sessions expire; actions are limited by role; repeated wrong passwords lock the account. \\ \hline
+NFR5 & Privacy & Student questions are stored without identity; documents and the database stay on the university's machine. \\ \hline
+NFR6 & Usability & The interface is simple, works on phones and laptops, supports voice input and needs no training. \\ \hline
+NFR7 & Maintainability & The code follows the six modules of the synopsis, all settings are in one configuration file, and automated tests cover the main functions. \\ \hline
+NFR8 & Portability & The system runs on Windows, Linux and macOS and works with any LLM service that offers an OpenAI-compatible interface. \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Feasibility Study}
+
+A feasibility study was carried out to confirm that the project could be completed with the available time, skills and resources.
+
+\textbf{Technical feasibility.} All the required techniques have mature, well-documented open-source implementations: sentence embeddings (Sentence Transformers), vector search (FAISS), keyword search (BM25), document parsing (pypdf, python-docx), OCR (Apple Vision, Tesseract), web frameworks (FastAPI, React) and LLM access (LangChain). The embedding model is small enough to run on an ordinary laptop processor, and answer generation uses a hosted LLM, so no graphics card or special hardware is needed. The project is therefore technically feasible.
+
+\textbf{Economic feasibility.} The LLM is used through the free plan of the Groq service, which at the time of writing allows 30 requests per minute, 1,000 requests per day and 200,000 tokens per day for the GPT-OSS 120B model and is never charged. The development hardware (an existing laptop), all software and libraries, the embedding model and the knowledge base (official DBUU documents) also cost nothing, so the total cost of the project is nil.
+
+\textbf{Operational feasibility.} Students use the assistant through a web browser without installing anything or signing in. Staff manage documents through forms that need no technical knowledge, and the dashboard shows them what to add next. The system therefore fits the existing way of working at the university.
+
+\textbf{Schedule feasibility.} The work was divided into the phases of the work plan in the synopsis (problem identification and literature review, requirement analysis and design, development, testing and documentation) and was completed within the planned four months.
+
+\section{System Architecture}
+
+Figure~\ref{fig:architecture} shows the architecture of the implemented system. The left column is the indexing pipeline (Modules 1 to 3) and the right column is the query pipeline (Modules 4 and 5). Both are served by a FastAPI backend and used through a React web interface (Module 6). The same embedding model is used for passages and questions, so that their vectors can be compared directly.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[node distance=5mm, every node/.style={font=\small}]
+  % ---------- indexing column
+  \node[font=\bfseries\small, align=center] (ta) at (0,0) {A. Indexing pipeline\\ (when staff add a document)};
+  \node[bluebox, text width=5.5cm, below=3mm of ta] (staff) {\textbf{Staff dashboard (React)}\\ upload a file or add from a link};
+  \node[greenbox, text width=5.5cm, below=of staff] (m1) {\textbf{Module 1: Document Management}\\ type, 25 MB size limit, duplicate check (SHA-256)};
+  \node[greenbox, text width=5.5cm, below=of m1] (m2) {\textbf{Module 2: Processing and Chunking}\\ pypdf, python-docx, OCR for scanned pages,\\ cleaning, 900-character chunks};
+  \node[yellowbox, text width=5.5cm, below=of m2] (m3) {\textbf{Module 3: Embedding Model}\\ all-MiniLM-L6-v2 (384 dimensions)};
+  \node[purplebox, text width=5.5cm, below=of m3] (store) {\textbf{Storage}\\ FAISS vector index + SQLite database\\ (passages, documents, question log)};
+  \draw[arrow] (staff) -- (m1);
+  \draw[arrow] (m1) -- (m2);
+  \draw[arrow] (m2) -- (m3);
+  \draw[arrow] (m3) -- (store);
+
+  % ---------- query column
+  \node[font=\bfseries\small, align=center] (tb) at (7.6,0) {B. Query pipeline\\ (when a student asks)};
+  \node[bluebox, text width=5.5cm, below=3mm of tb] (student) {\textbf{Student chat interface (React)}\\ question in plain language};
+  \node[orangebox, text width=5.5cm, below=of student] (api) {\textbf{FastAPI backend}\\ REST API: /api/chat};
+  \node[greenbox, text width=5.5cm, below=of api] (m4a) {\textbf{Module 4: Query Processing}\\ validation, follow-up handling, query embedding};
+  \node[greenbox, text width=5.5cm, below=of m4a] (m4b) {\textbf{Module 4: Retrieval}\\ hybrid FAISS + BM25 search, number-aware\\ re-ranking, relevance threshold (0.25)};
+  \node[greenbox, text width=5.5cm, below=of m4b] (m5) {\textbf{Module 5: Answer Generation}\\ grounded prompt with the top 4 passages};
+  \node[yellowbox, text width=5.5cm, below=of m5] (llm) {\textbf{Large Language Model}\\ GPT-OSS 120B through the Groq API};
+  \draw[arrow] (student) -- (api);
+  \draw[arrow] (api) -- (m4a);
+  \draw[arrow] (m4a) -- (m4b);
+  \draw[arrow] (m4b) -- (m5);
+  \draw[arrow] (m5) -- (llm);
+  % answer returned to the student
+  \draw[arrow] (llm.east) -- ++(0.5,0) |- node[lbl, pos=0.25, above, rotate=90] {answer with [n] citations} (student.east);
+  % links between the two pipelines
+  \draw[dashed, line width=0.7pt, draw=black!60, -{Stealth[length=2.2mm]}] (m3.east) -- ++(0.45,0) |- node[lbl, above, pos=0.72, font=\scriptsize\itshape] {same model} (m4a.west);
+  \draw[arrow] (store.east) -- ++(1.25,0) |- node[lbl, above, pos=0.75, font=\scriptsize\itshape] {search} (m4b.west);
+\end{tikzpicture}
+\caption{Architecture of the implemented RAG-based Academic Query Assistant}
+\label{fig:architecture}
+\end{figure}
+
+Figure~\ref{fig:dfd} presents the Level-0 Data Flow Diagram (context diagram) of the system. Students send questions and receive grounded answers, faculty and academic staff supply the documents that form the knowledge base, and the system exchanges prompts and responses with the LLM service.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/dfd_level0.png}
+\caption{Data Flow Diagram (Level 0 / Context Diagram)}
+\label{fig:dfd}
+\end{figure}
+
+The system is organised in four layers:
+
+\begin{itemize}
+  \item \textbf{Interface layer:} a React single-page application with two views, the student chat (``Ask'') and the staff dashboard (``Documents'').
+  \item \textbf{API layer:} a FastAPI backend that exposes a REST API, serves the compiled interface and runs the RAG pipeline. Staff operations require a signed-in staff account: the interface sends a session token with every request, and some operations are reserved for administrators.
+  \item \textbf{RAG layer:} the five processing modules, each implemented as a separate Python module (\texttt{m1\_documents.py} to \texttt{m5\_generation.py}), connected by a pipeline module that implements the query flowchart and logs every question.
+  \item \textbf{Data and model layer:} an SQLite database for document details, passages, the question log and staff accounts; a FAISS index for passage vectors and a BM25 keyword index kept in memory; the embedding model, which runs locally on the processor; and the LLM, reached through the Groq cloud API.
+\end{itemize}
+
+\section{Document Indexing Pipeline}
+
+Figure~\ref{fig:indexing} shows the flowchart of the indexing process, which is carried out by Modules 1 to 3 whenever a document is added.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[node distance=4.2mm]
+  \node[terminal] (s) {Start};
+  \node[io, below=of s, text width=5.4cm] (in) {Staff upload a file or add a link};
+  \node[decision, below=of in] (d1) {Supported type\\ and size?};
+  \node[decision, below=of d1] (d2) {Already in the\\ knowledge base?};
+  \node[greenbox, below=of d2, text width=6.6cm] (ex) {Extract text page by page\\ (pypdf for PDF, python-docx for Word)};
+  \node[decision, below=of ex] (d3) {Text found\\ on the page?};
+  \node[greenbox, below=of d3, text width=6.6cm] (cl) {Clean the text: remove repeated headers,\\ footers and page numbers; join broken lines};
+  \node[greenbox, below=of cl, text width=6.6cm] (ch) {Split into 900-character chunks with\\ 150-character overlap; add section heading};
+  \node[yellowbox, below=of ch, text width=6.6cm] (em) {Generate a 384-dimension embedding\\ for each chunk (all-MiniLM-L6-v2)};
+  \node[purplebox, below=of em, text width=6.6cm] (st) {Store vectors in FAISS and passages\\ with page numbers in SQLite};
+  \node[terminal, below=of st] (e) {End: document searchable};
+
+  \node[redbox, right=1.0cm of d1, text width=3.0cm] (err) {Show error: unsupported type or file too large};
+  \node[redbox, right=1.0cm of d2, text width=3.0cm] (dup) {Report that the document already exists};
+  \node[orangebox, left=1.0cm of d3, text width=3.0cm] (ocr) {Read the page with OCR (Apple Vision or Tesseract)};
+
+  \draw[arrow] (s) -- (in);
+  \draw[arrow] (in) -- (d1);
+  \draw[arrow] (d1) -- node[lbl, right] {Yes} (d2);
+  \draw[arrow] (d2) -- node[lbl, right] {No} (ex);
+  \draw[arrow] (ex) -- (d3);
+  \draw[arrow] (d3) -- node[lbl, right] {Yes} (cl);
+  \draw[arrow] (cl) -- (ch);
+  \draw[arrow] (ch) -- (em);
+  \draw[arrow] (em) -- (st);
+  \draw[arrow] (st) -- (e);
+  \draw[arrow] (d1) -- node[lbl, above] {No} (err);
+  \draw[arrow] (d2) -- node[lbl, above] {Yes} (dup);
+  \draw[arrow] (d3) -- node[lbl, above] {No} (ocr);
+  \draw[arrow] (ocr.south) |- (cl.west);
+  \draw[arrow] (err.north) |- (in.east);
+\end{tikzpicture}
+\caption{Flowchart of the document indexing process}
+\label{fig:indexing}
+\end{figure}
+
+\subsection{Module 1: Academic Document Management}
+
+Module 1 handles adding, listing, updating and deleting the documents that form the knowledge base. Staff can upload a PDF, Word (\texttt{.docx}), plain-text or Markdown file, or paste a link to a university web page, a PDF on the university website or a Google Drive share link, which the module downloads and processes in the same way. Each document is assigned a category (Academic Calendar, Academic Regulations, Campus \& Student Services, Examination Rules, Fees \& Scholarships, Notices or Syllabus), which students can use to narrow their search.
+
+Before a file is accepted, the module checks its type, rejects files larger than 25~MB, and computes a SHA-256 fingerprint of its contents to reject exact duplicates. The original file is kept so that students can open it from an answer's source card. When a document is replaced with a newer version (for example a revised academic calendar), its old passages and vectors are removed and the new version is indexed in their place, so the assistant never answers from an outdated copy. An ``Import folder'' function adds a whole folder of documents and a list of official links in one step, skipping documents that are already present.
+
+\subsection{Module 2: Document Processing and Chunking}
+
+Module 2 converts each document into clean, searchable passages. Text is extracted page by page using \texttt{pypdf} for PDF files and \texttt{python-docx} for Word files, including the text inside Word tables. Nine of the official DBUU PDF documents, such as notices and office orders, turned out to be scanned images without any text layer. For such pages the module performs optical character recognition (OCR), using the Apple Vision framework on macOS or Tesseract on Windows and Linux.
+
+The extracted text is then cleaned: Unicode characters are normalised, headers, footers and page numbers that repeat on every page are removed, words hyphenated across lines are rejoined, and lines broken in the middle of a sentence are joined. The cleaned text is split into chunks of about 900 characters with an overlap of 150 characters using LangChain's \texttt{RecursiveCharacterTextSplitter}, which prefers to split at paragraph and sentence boundaries. The overlap ensures that a sentence cut at a chunk boundary still appears whole in one of the chunks. Each chunk keeps its page number, and the nearest section heading is added at its start, so that, for example, a row of a course table still carries the heading ``Semester 5'' that tells which semester it belongs to.
+
+\subsection{Module 3: Embedding and Vector Database}
+
+Module 3 converts every chunk into a vector with the \texttt{all-MiniLM-L6-v2} sentence-transformer model, which produces 384-dimensional embeddings. The vectors are normalised to unit length, so that the inner product of two vectors equals their cosine similarity:
+\begin{equation}
+  s(q,p) \;=\; \frac{\mathbf{e}_q \cdot \mathbf{e}_p}{\lVert\mathbf{e}_q\rVert\,\lVert\mathbf{e}_p\rVert} \;=\; \mathbf{e}_q \cdot \mathbf{e}_p ,
+  \label{eq:cosine}
+\end{equation}
+where $\mathbf{e}_q$ and $\mathbf{e}_p$ are the embeddings of the question and the passage. The vectors are stored in a FAISS \texttt{IndexIDMap(IndexFlatIP)} index, which performs exact inner-product search. The identifier of each vector equals the identifier of the corresponding passage in the SQLite database, so search results can be mapped directly to the passage text, its document and its page. The embedding model runs locally on the processor and is loaded from disk after the first download, so indexing and search work without an internet connection.
+
+\section{Query Processing and Answer Generation}
+
+Figure~\ref{fig:query} shows the flowchart followed for each question. It is carried out by Modules 4 and 5 and connected by the pipeline module.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[node distance=3.8mm]
+  \node[terminal] (s) {Start};
+  \node[io, below=of s, text width=5.4cm] (in) {Student enters a question};
+  \node[decision, below=of in] (d1) {Valid question?};
+  \node[greenbox, below=of d1, text width=6.0cm] (fu) {If it is a short follow-up, join it with\\ the previous question};
+  \node[greenbox, below=of fu, text width=6.0cm] (emb) {Embed the question with the same model};
+  \node[purplebox, below=of emb, text width=6.0cm] (srch) {Search FAISS (meaning) and BM25 (keywords)\\ for the most relevant passages};
+  \node[greenbox, below=of srch, text width=6.0cm] (rr) {Re-rank by the semester or unit number\\ named in the question};
+  \node[decision, below=of rr] (d2) {Any passage with\\ similarity $\geq$ 0.25?};
+  \node[greenbox, below=of d2, text width=6.0cm] (pr) {Build prompt: rules + top 4 passages\\ (+ continuation) + question};
+  \node[yellowbox, below=of pr, text width=6.0cm] (gen) {GPT-OSS 120B writes the answer\\ with [n] citations};
+  \node[io, below=of gen, text width=5.6cm] (out) {Show answer and source cards;\\ log the question};
+  \node[terminal, below=of out] (e) {End};
+
+  \node[redbox, right=0.9cm of d1, text width=3.1cm] (bad) {Ask the student to re-enter the question};
+  \node[redbox, right=0.9cm of d2, text width=3.1cm] (nf) {Reply: information not found in the knowledge base};
+  \node[orangebox, left=0.6cm of gen, text width=2.8cm] (fb) {If the LLM cannot be reached, show the matching passages};
+
+  \draw[arrow] (s) -- (in);
+  \draw[arrow] (in) -- (d1);
+  \draw[arrow] (d1) -- node[lbl, right] {Yes} (fu);
+  \draw[arrow] (fu) -- (emb);
+  \draw[arrow] (emb) -- (srch);
+  \draw[arrow] (srch) -- (rr);
+  \draw[arrow] (rr) -- (d2);
+  \draw[arrow] (d2) -- node[lbl, right] {Yes} (pr);
+  \draw[arrow] (pr) -- (gen);
+  \draw[arrow] (gen) -- (out);
+  \draw[arrow] (out) -- (e);
+  \draw[arrow] (d1) -- node[lbl, above] {No} (bad);
+  \draw[arrow] (bad.north) |- (in.east);
+  \draw[arrow] (d2) -- node[lbl, above] {No} (nf);
+  \draw[arrow] (nf.south) |- (out.east);
+  \draw[dashed, line width=0.7pt, draw=black!60] (gen.west) -- (fb.east);
+\end{tikzpicture}
+\caption{Flowchart of query processing and response generation}
+\label{fig:query}
+\end{figure}
+
+\subsection{Module 4: Query Processing and Retrieval}
+\label{sec:module4}
+
+\textbf{Validation and follow-up questions.} The question is first checked: empty questions and questions longer than 1,000 characters are rejected, and greetings such as ``hi'' receive a short reply without searching the knowledge base. Because the search treats each question independently, short follow-up questions such as ``And in semester 6?'' would not find anything on their own. When a question has six words or fewer, or contains a follow-up phrase, it is joined with the student's previous question before searching.
+
+\textbf{Semantic search.} The question is embedded with the same model as the passages, and FAISS returns the most similar passages by the score in Equation~\ref{eq:cosine}. Twelve candidates are fetched by default, and at least eighty when the question names a semester or unit number, so that the re-ranking step has enough candidates to choose from.
+
+\textbf{Number-aware re-ranking.} During testing it was found that sentence embeddings barely distinguish ``semester 1'' from ``semester 5''. For the question ``What subjects are in semester 5 of B.Tech CSE?'', the passage containing the Semester~5 course table ranked only fourteenth, below the tables of other semesters. To correct this, the question and each passage are normalised so that forms such as ``5th sem'', ``Semester V'' and ``Semester -- 05'' all become ``semester 5'', and the semester, unit, module or chapter numbers they mention are compared. The adjusted ranking score is
+\begin{align}
+  s'(q,p) &= s(q,p) + \Delta(q,p), \nonumber\\[4pt]
+  \Delta(q,p) &=
+  \begin{cases}
+    +0.12 & \text{if the passage is about the asked number,}\\
+    +0.03 & \text{if it lists that number among many others,}\\
+    -0.06 & \text{if it is only about another number,}\\
+    \phantom{+}0 & \text{otherwise.}
+  \end{cases}
+  \label{eq:rerank}
+\end{align}
+Only the ordering uses $s'$. With re-ranking, the Semester~5 table moved from rank 14 to rank 1.
+
+\textbf{Hybrid keyword and semantic search (version 1.2).} The evaluation of version 1.0 (Section~\ref{sec:retrieval}) showed that keyword search placed the correct passage first more often than semantic search, because many questions repeat exact words from the documents, such as ``duplicate admit card'' or ``smart watches''. Version 1.2 therefore adds a keyword index over the same passages. Each passage, together with its document title, is scored with Okapi BM25 (Robertson \& Zaragoza, 2009):
+\begin{equation}
+  \mathrm{BM25}(q,p) = \sum_{t \in q} \mathrm{IDF}(t)\,\frac{f(t,p)\,(k_1+1)}{f(t,p) + k_1\left(1-b+b\,\frac{|p|}{\mathrm{avgdl}}\right)} ,
+  \label{eq:bm25}
+\end{equation}
+where $f(t,p)$ is the number of times the word $t$ occurs in the passage, $|p|$ is the length of the passage, avgdl is the average passage length, $k_1 = 1.5$ and $b = 0.75$. The final ranking score combines the three signals:
+\begin{equation}
+  r(q,p) = s(q,p) + \Delta(q,p) + w\,\hat{b}(q,p), \qquad
+  \hat{b}(q,p) = \frac{\mathrm{BM25}(q,p)}{\max_{p'} \mathrm{BM25}(q,p')} ,
+  \label{eq:hybrid}
+\end{equation}
+where $\hat{b}$ is the keyword score scaled so that the best keyword match scores 1, and $w$ is the keyword weight, set to \hybridweight{} after the comparison in Section~\ref{sec:hybrid-results}. The 20 best keyword matches are added to the semantic candidates. For a passage found only by keywords, the semantic score is computed from its vector stored in FAISS, so that it still has to pass the relevance threshold. The keyword tokeniser applies the same normalisation as the embedding step, so ``5th sem'' and ``Semester V'' both become ``semester 5''. The index is kept in memory and is rebuilt automatically, in a few milliseconds, whenever a document is added, changed or deleted.
+
+One exception was added after testing. When a question names a semester, unit, module or chapter number, the keyword term is left out. Keyword scores cannot tell ``semester 5'' from ``semester 4'' any better than embeddings can, and in the first test of hybrid search they pushed passages about other semesters above the correct course table. For these questions the number-aware re-ranking alone decides the order.
+
+\textbf{Relevance threshold and context.} A passage is kept only if its original similarity satisfies $s(q,p) \geq \tau$ with $\tau = 0.25$, so neither re-ranking nor keyword matching can make an irrelevant passage pass. Duplicate passages are removed and the four best are selected. If a selected passage ends on a heading (for example a passage that ends with ``Semester -- 05'' just before the table begins), the following passage is added as well, up to two extra passages. If no passage passes the threshold, the student is told that the information is not available in the knowledge base.
+
+\subsection{Module 5: LLM-Based Response Generation}
+
+Module 5 combines the selected passages with the question and sends them to the LLM. The prompt consists of a fixed set of instructions (the system prompt), the numbered passages and the question. The instructions given to the model are summarised in Figure~\ref{fig:prompt}.
+
+\begin{figure}[!htbp]
+\centering
+\fbox{\begin{minipage}{0.92\textwidth}
+\small\setlength{\parskip}{3pt}
+\textbf{System prompt (summary of the rules given to the LLM)}
+\begin{enumerate}[leftmargin=1.5em]
+  \item Answer only from the numbered context passages. Do not use outside knowledge, and never invent dates, numbers, rules or names.
+  \item If the passages do not contain the answer, reply with the fixed ``not found'' message.
+  \item If the passages answer only part of the question, give what they say and state what is not covered.
+  \item Cite the passages used with their numbers in square brackets, such as [1] or [2][3], right after the sentence they support.
+  \item Be concise and student-friendly; use a small table only when comparing several items.
+  \item For decisions that need an official (exceptions, appeals, personal cases), advise the student to contact the relevant office.
+\end{enumerate}
+\end{minipage}}
+\caption{Rules given to the LLM in the system prompt}
+\label{fig:prompt}
+\end{figure}
+
+The LLM used is GPT-OSS 120B, an open-weight model released by OpenAI (OpenAI, 2025), accessed through the Groq API with a temperature of 0.2 to keep answers factual. The model reasons briefly before answering (low reasoning effort) and only the final answer is shown. The last two turns of the conversation are included so that follow-up questions are understood. The model is called through LangChain's \texttt{ChatOpenAI} client, which works with any service that offers an OpenAI-compatible interface, so the provider can be changed in the configuration file (for example to Google Gemini, OpenAI or a local model run with Ollama) without code changes. Citation markers in other styles are converted to the plain [n] form, and each citation in the interface links to its source passage. If no LLM is configured, the service cannot be reached or the daily usage limit has been reached, the module falls back to showing the matching passages, so the student still receives the relevant information.
+
+\section{Sequence of Operations for a Question}
+
+Figure~\ref{fig:sequence} shows, as a sequence diagram, the messages exchanged between the components while one question is answered. The browser sends a single request; the backend validates it, asks the retrieval module for passages, and either returns the ``not found'' message or sends the grounded prompt to the LLM. In both cases the question is logged before the reply is returned, so that it appears on the staff dashboard.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  life/.style={draw=lineblue, fill=boxblue, rounded corners=2pt, text width=2.25cm, align=center, minimum height=0.95cm, inner sep=2pt},
+  msg/.style={-{Stealth[length=2mm]}, line width=0.6pt},
+  ret/.style={-{Stealth[length=2mm]}, line width=0.6pt, dashed},
+  lab/.style={font=\scriptsize, fill=white, inner sep=1pt},
+]
+  \node[life] (st) at (0,0)    {Student\\ (browser)};
+  \node[life] (be) at (3.05,0) {FastAPI backend\\ and pipeline};
+  \node[life] (rt) at (6.1,0)  {Retrieval\\ (Module 4)};
+  \node[life] (db) at (9.15,0) {SQLite, FAISS\\ and BM25};
+  \node[life] (ll) at (12.2,0) {LLM\\ (Groq API)};
+  \foreach \n in {st,be,rt,db,ll} \draw[black!45, dashed] (\n.south) -- ++(0,-10.1);
+
+  \draw[msg] (0,-1.3) -- node[lab, above] {POST /api/chat} (3.05,-1.3);
+  \draw[msg] (3.05,-1.95) -- ++(0.45,0) |- node[lab, right, pos=0.25, text width=2.2cm, align=left] {validate; join\\ follow-up} (3.05,-2.4);
+  \draw[msg] (3.05,-3.1) -- node[lab, above] {retrieve(question)} (6.1,-3.1);
+  \draw[msg] (6.1,-3.75) -- node[lab, above] {semantic + keyword search} (9.15,-3.75);
+  \draw[ret] (9.15,-4.4) -- node[lab, above] {candidate passages} (6.1,-4.4);
+  \draw[msg] (6.1,-5.0) -- ++(0.45,0) |- node[lab, right, pos=0.25, text width=2.3cm, align=left] {re-rank, threshold,\\ top 4} (6.1,-5.45);
+  \draw[ret] (6.1,-6.1) -- node[lab, above] {relevant passages} (3.05,-6.1);
+
+  % alternative frame
+  \draw[lineblue, line width=0.6pt] (-1.25,-6.5) rectangle (13.35,-9.05);
+  \node[anchor=north west, fill=boxblue, draw=lineblue, font=\scriptsize\bfseries, inner sep=2pt] at (-1.25,-6.5) {alt};
+  \node[anchor=north west, font=\scriptsize\itshape] at (3.3,-6.55) {[no passage with similarity $\geq$ 0.25]};
+  \draw[ret] (3.05,-7.1) -- node[lab, above] {``not found''} (0,-7.1);
+  \draw[lineblue, dashed] (-1.25,-7.45) -- (13.35,-7.45);
+  \node[anchor=north west, font=\scriptsize\itshape] at (-1.2,-7.5) {[otherwise]};
+  \draw[msg] (3.05,-8.0) -- node[lab, above, pos=0.62] {prompt: rules + numbered passages + question} (12.2,-8.0);
+  \draw[ret] (12.2,-8.65) -- node[lab, above, pos=0.38] {answer with [n] citations} (3.05,-8.65);
+
+  \draw[msg] (3.05,-9.5) -- node[lab, above, pos=0.6] {log question, document, time} (9.15,-9.5);
+  \draw[ret] (3.05,-10.05) -- node[lab, above] {answer + sources} (0,-10.05);
+\end{tikzpicture}
+\caption{Sequence diagram of answering a question}
+\label{fig:sequence}
+\end{figure}
+
+\section{User Interface}
+
+Module 6 is a React single-page application built with Vite. It is compiled into static files that the FastAPI backend serves, so the whole system runs as a single server. Figure~\ref{fig:usecase} shows how students and staff interact with the system.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/use_case_diagram.png}
+\caption{Use case diagram of the system}
+\label{fig:usecase}
+\end{figure}
+
+\textbf{Student view.} Students use the ``Ask'' view without signing in, because the knowledge base contains only public university information. They can choose a topic to narrow the search, type or speak a question, and watch the progress of the pipeline steps (understanding the question, searching, selecting sources and writing the answer). Each answer shows numbered citations that open the corresponding source card, with the document title, page and a relevance bar, and a link to open the original document. Students can copy an answer and rate it as helpful or not helpful.
+
+\textbf{Staff view.} The ``Documents'' view requires a staff account (Section~\ref{sec:accounts}). Signed-in staff can add a document from a file or a link, edit its title, category or description, upload a newer version, delete it, import the knowledge-base folder and rebuild the index. The list of documents shows which staff member added each one. A third view, the ``Dashboard'' (Section~\ref{sec:dashboard}), summarises the questions students ask and lists the questions that could not be answered, which shows staff which documents are missing.
+
+\section{Staff Accounts and Security}
+\label{sec:accounts}
+
+Version 1.0 protected the staff view with a single shared password. This made it impossible to know who changed a document, and a password shared by many people cannot be withdrawn from one person without changing it for everyone. Version 1.2 replaces it with individual staff accounts, each with a role.
+
+\textbf{Roles.} There are two roles. A \emph{staff} account can manage documents and view the dashboard. An \emph{admin} account can also create, deactivate and delete staff accounts and reset their passwords. Students do not need an account. Table~\ref{tab:roles} lists what each user group can do. The first admin account is created automatically from the configuration file when the system starts for the first time.
+
+\begin{table}[!htbp]
+\centering
+\caption{Permissions of each user group}
+\label{tab:roles}
+\small
+\begin{tabular}{|L{7.2cm}|C{1.9cm}|C{1.9cm}|C{1.9cm}|}
+\hline
+\textbf{Action} & \textbf{Student} & \textbf{Staff} & \textbf{Admin} \\ \hline
+Ask questions, open sources, rate answers & Yes & Yes & Yes \\ \hline
+Add, edit, replace and delete documents & No & Yes & Yes \\ \hline
+Import a link or the knowledge-base folder, rebuild the index & No & Yes & Yes \\ \hline
+View the dashboard and the question log & No & Yes & Yes \\ \hline
+Change own password & -- & Yes & Yes \\ \hline
+Create, deactivate and delete staff accounts & No & No & Yes \\ \hline
+Reset another user's password, change roles & No & No & Yes \\ \hline
+\end{tabular}
+\end{table}
+
+\textbf{Password storage.} Passwords are never stored. For each password the system generates a random 16-byte salt and stores only the result of PBKDF2 with HMAC-SHA256 and 260,000 iterations (Moriarty, Kaliski, \& Rusch, 2017):
+\begin{equation}
+  H = \mathrm{PBKDF2}_{\mathrm{HMAC\text{-}SHA256}}(\text{password},\ \text{salt},\ 260{,}000) .
+  \label{eq:pbkdf2}
+\end{equation}
+The salt makes identical passwords produce different hashes, and the large number of iterations makes guessing passwords from a stolen database slow. Hashes are compared in constant time. A password must have at least eight characters, must not be the username and must not be a common default such as ``admin123'', in line with current password guidance (Grassi et al., 2017). An account created by an admin, or whose password an admin has reset, receives a temporary password, and its owner must choose a new one at the first sign-in before any other action is allowed.
+
+\textbf{Sessions.} After a successful sign-in the server creates a random 256-bit session token and stores only its SHA-256 hash with an expiry time of 12 hours. The browser keeps the token for the current tab and sends it in the \texttt{Authorization} header of each staff request. Signing out, deactivating an account and resetting its password delete its sessions immediately.
+
+\textbf{Protection against password guessing.} After five failed sign-in attempts for the same username within 15 minutes, further attempts are refused for 15 minutes. A deactivated account cannot sign in, and the system always keeps at least one active admin: an admin cannot deactivate, demote or delete their own account.
+
+\textbf{Other measures.} Every staff request is checked on the server, not only in the interface. Uploads are limited to the four supported file types and 25~MB, questions to 1,000 characters, and documents are stored under generated names, never under the names supplied by the user. Questions are logged without any information about who asked them. Finally, the passages are passed to the LLM only as numbered context, and the system prompt tells the model to answer only from them.
+
+\section{Analytics Dashboard}
+\label{sec:dashboard}
+
+Every question asked is logged, so the system knows which topics students ask about and which questions it could not answer. In version 1.0 this was visible only as a list of recent questions. Version 1.2 adds a ``Dashboard'' view for staff, shown in Figure~\ref{fig:dashboard}. It summarises the log for the last 7, 30 or 90 days:
+
+\begin{itemize}
+  \item \textbf{Key figures:} the number of questions, the answer rate (the share of questions answered from the documents), the share of rated answers marked helpful, and the median response time.
+  \item \textbf{Questions per day:} a chart of answered and unanswered questions for each day of the period.
+  \item \textbf{Topics and documents:} the topics asked about most, taken from the category of the best-matching document, and the documents used most often in answers.
+  \item \textbf{Questions without an answer:} unanswered questions grouped by their wording, with how often each was asked and when it was last asked. This is the most useful list for staff, because each entry points to a document that should be added.
+  \item \textbf{Answers rated not helpful:} the most recent answers that students rated as not helpful, with the document used, so that staff can correct or replace that document.
+  \item \textbf{Busy hours} and the full \textbf{question log}, and, for admins, the \textbf{staff accounts} table.
+\end{itemize}
+
+To support the dashboard, each logged question now also records the topic the student chose, the best-matching document and its category, and the time taken to answer. Greetings and other small talk are excluded from all figures. The values are calculated by the server from the log for the selected period and shown in the time zone of the viewer's browser. The charts are drawn directly by the interface, without an additional charting library.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/analytics_dashboard.jpg}
+\caption{Analytics dashboard (30-day view) with the questions logged during testing and evaluation}
+\label{fig:dashboard}
+\end{figure}
+
+\section{Database Design}
+
+The system stores all structured data in a single SQLite database file, opened in write-ahead-log (WAL) mode so that students can keep asking questions while staff add documents. The passage vectors are stored separately in the FAISS index, using the identifier of each passage as the vector identifier, so a search result can be joined directly with the passage text. Figure~\ref{fig:er} shows the entity--relationship diagram of the five tables. The \texttt{documents} table describes each document, including its SHA-256 fingerprint, which is used to reject duplicates; \texttt{chunks} holds one row per passage, with its page and text; \texttt{query\_logs} records every question for the dashboard; and \texttt{staff\_users} and \texttt{staff\_sessions} hold the staff accounts and their sign-in sessions.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  ent/.style={rectangle split, rectangle split parts=2, draw=lineblue, line width=0.8pt,
+              rectangle split part fill={boxblue, white}, text width=3.7cm, align=left,
+              font=\footnotesize, inner sep=3pt},
+  rel/.style={line width=0.8pt, draw=black!70},
+  card/.style={font=\scriptsize\bfseries, inner sep=1pt},
+  rname/.style={font=\scriptsize\itshape, fill=white, inner sep=1pt},
+]
+  \node[ent, anchor=north] (users) at (0,0) {\centering\textbf{staff\_users}
+    \nodepart{second}\underline{id} (PK)\\ username (unique)\\ display\_name\\ password\_hash\\ role (admin / staff)\\ active\\ must\_change\_password\\ created\_at, last\_login\_at};
+  \node[ent, anchor=north] (sess) at (0,-5.3) {\centering\textbf{staff\_sessions}
+    \nodepart{second}\underline{token\_hash} (PK)\\ user\_id (FK)\\ created\_at\\ expires\_at};
+  \node[ent, anchor=north] (docs) at (5.2,0) {\centering\textbf{documents}
+    \nodepart{second}\underline{id} (PK)\\ title\\ category\\ description\\ filename, stored\_name\\ file\_type\\ sha256 (unique)\\ size\_bytes\\ num\_pages, num\_chunks\\ added\_by\\ uploaded\_at, updated\_at};
+  \node[ent, anchor=north] (chunks) at (10.4,0) {\centering\textbf{chunks}
+    \nodepart{second}\underline{id} (PK, = FAISS id)\\ document\_id (FK)\\ chunk\_index\\ page\\ text};
+  \node[ent, anchor=north] (logs) at (10.4,-3.65) {\centering\textbf{query\_logs}
+    \nodepart{second}\underline{id} (PK)\\ question\\ answered, mode\\ top\_score\\ category\\ top\_document\_id\\ top\_document\\ top\_category\\ latency\_ms\\ feedback\\ created\_at};
+
+  % users 1 -- N sessions
+  \draw[rel] (users.south) -- node[rname, right] {opens} (sess.north);
+  \node[card, anchor=north west] at ([xshift=2pt]users.south) {1};
+  \node[card, anchor=south west] at ([xshift=2pt]sess.north) {N};
+  % documents 1 -- N chunks
+  \draw[rel] ([yshift=-0.75cm]docs.north east) -- node[rname, below] {has} ([yshift=-0.75cm]chunks.north west);
+  \node[card, anchor=south west] at ([yshift=-0.75cm]docs.north east) {1};
+  \node[card, anchor=south east] at ([yshift=-0.75cm]chunks.north west) {N};
+  % users -- documents (added by)
+  \draw[rel, dashed] ([yshift=-0.75cm]users.north east) -- node[rname, below] {added by} ([yshift=-0.75cm]docs.north west);
+  \node[card, anchor=south west] at ([yshift=-0.75cm]users.north east) {1};
+  \node[card, anchor=south east] at ([yshift=-0.75cm]docs.north west) {N};
+  % documents -- query logs (best-matching document)
+  \coordinate (ql) at ([yshift=-0.6cm]logs.north west);
+  \draw[rel, dashed] (docs.east |- ql) -- node[rname, below, align=center] {answered\\ from} (ql);
+  \node[card, anchor=south west] at (docs.east |- ql) {1};
+  \node[card, anchor=south east] at (ql) {N};
+\end{tikzpicture}
+\caption{Entity--relationship diagram of the database (dashed: reference kept by value)}
+\label{fig:er}
+\end{figure}
+
+
+The links from \texttt{documents} to \texttt{staff\_users} and from \texttt{query\_logs} to \texttt{documents} are kept by value (the display name and the document title) rather than as enforced foreign keys. This is deliberate: deleting a staff account or a document must not delete the history of who added a document or which document answered a past question. New columns added in version 1.2 are created automatically when an existing database is opened, so an installation of version 1.0 can be upgraded without losing its documents or question log.
+
+\section{REST API Design}
+
+The interface communicates with the backend only through the REST API in Table~\ref{tab:api}, which exchanges JSON (and multipart form data for file uploads). FastAPI also generates interactive documentation of the API automatically at \texttt{/docs}. Access is checked by the server for every request: ``Public'' endpoints need no account, ``Staff'' endpoints need a valid session of an active account whose password does not need to be changed, and ``Admin'' endpoints need the admin role.
+
+\begin{table}[!htbp]
+\centering
+\caption{Main endpoints of the REST API}
+\label{tab:api}
+\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{|C{1.5cm}|L{5.45cm}|C{1.25cm}|L{4.6cm}|}
+\hline
+\textbf{Method} & \textbf{Endpoint} & \textbf{Access} & \textbf{Purpose} \\ \hline
+GET & \texttt{/api/health}, \texttt{/api/meta} & Public & System status, categories and settings for the interface \\ \hline
+POST & \texttt{/api/chat} & Public & Answer a question (with recent history) \\ \hline
+POST & \texttt{/api/feedback} & Public & Rate an answer helpful or not helpful \\ \hline
+GET & \texttt{/api/documents} & Public & List documents (staff also see who added them) \\ \hline
+GET & \texttt{/api/documents/\{id\}/file} & Public & Open the original document \\ \hline
+POST & \texttt{/api/documents} & Staff & Upload a document or a newer version \\ \hline
+PATCH & \texttt{/api/documents/\{id\}} & Staff & Edit title, category or description \\ \hline
+DELETE & \texttt{/api/documents/\{id\}} & Staff & Delete a document and its passages \\ \hline
+POST & \texttt{/api/admin/import-url} & Staff & Add a document from a link \\ \hline
+POST & \texttt{/api/admin/import-folder} & Staff & Import the knowledge-base folder \\ \hline
+POST & \texttt{/api/admin/reindex} & Staff & Rebuild the vector index \\ \hline
+GET & \texttt{/api/admin/search} & Staff & Inspect retrieval scores for a question \\ \hline
+GET & \texttt{/api/admin/queries} & Staff & Question log \\ \hline
+GET & \texttt{/api/admin/analytics} & Staff & Dashboard figures for 7, 30 or 90 days \\ \hline
+POST & \texttt{/api/auth/login}, \texttt{/logout} & Public / Staff & Sign in (returns a session token), sign out \\ \hline
+GET & \texttt{/api/auth/me} & Staff & Current account \\ \hline
+POST & \texttt{/api/auth/change-password} & Staff & Change own password \\ \hline
+GET, POST & \texttt{/api/admin/staff} & Admin & List or create staff accounts \\ \hline
+PATCH, DELETE & \texttt{/api/admin/staff/\{id\}} & Admin & Change role, reset password, deactivate or delete \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Algorithm}
+
+The two pipelines can be summarised as the following algorithms.
+
+\textbf{Algorithm 1: Indexing a document}
+\begin{enumerate}[label=\textbf{Step \arabic*:}, leftmargin=4.6em]
+  \item Receive a file or a link from a signed-in staff member, with its category.
+  \item If the file type is not PDF, DOCX, TXT or MD, or the size exceeds 25~MB, reject it.
+  \item Compute the SHA-256 fingerprint; if a document with the same fingerprint exists, report the duplicate and stop.
+  \item Extract the text of each page; for pages without a text layer, perform OCR.
+  \item Clean the text and split it into chunks of 900 characters with 150 characters of overlap, adding the page number and section heading to each chunk.
+  \item Save the document details and chunks in SQLite.
+  \item Embed every chunk with all-MiniLM-L6-v2, normalise the vectors and add them to the FAISS index with the chunk identifiers.
+  \item Save the index to disk; the document is now searchable.
+\end{enumerate}
+
+\textbf{Algorithm 2: Answering a question}
+\begin{enumerate}[label=\textbf{Step \arabic*:}, leftmargin=4.6em]
+  \item Receive the question $q$ and the recent conversation history.
+  \item Validate $q$; reply directly to greetings.
+  \item If $q$ is a short follow-up, prefix it with the previous question.
+  \item Compute the normalised embedding $\mathbf{e}_q$ and retrieve the most similar passages from FAISS; unless $q$ names a semester or unit number, also retrieve the best keyword matches from the BM25 index.
+  \item Discard passages with $s(q,p) < 0.25$; order the rest by $r(q,p)$ from Equation~\ref{eq:hybrid}; remove duplicates and keep the top four, adding a following passage where a passage ends on a heading.
+  \item If no passage remains, return the ``not found'' message and log the question.
+  \item Otherwise, build the prompt from the rules, the numbered passages and $q$, and send it to the LLM.
+  \item Normalise the citations, return the answer with its source passages, and log the question.
+\end{enumerate}
+
+\section{Technologies Used}
+
+Table~\ref{tab:tech} lists the technologies planned in the synopsis and those used in the final system. Every final choice is one of the options proposed in the synopsis.
+
+\begin{table}[!htbp]
+\centering
+\caption{Technologies planned in the synopsis and used in the system}
+\label{tab:tech}
+\small
+\begin{tabular}{|L{3.1cm}|L{4.0cm}|L{6.1cm}|}
+\hline
+\textbf{Component} & \textbf{Planned (synopsis)} & \textbf{Used in the system} \\ \hline
+Programming language & Python & Python 3 (backend); JavaScript (interface) \\ \hline
+Large language model & Open-source or API-based LLM & GPT-OSS 120B (open-weight) through the Groq API \\ \hline
+RAG framework & LangChain or LlamaIndex & LangChain: text splitter and chat-model client \\ \hline
+Embedding model & Sentence Transformers & all-MiniLM-L6-v2, 384 dimensions \\ \hline
+Vector database & FAISS or ChromaDB & FAISS, exact inner-product index \\ \hline
+Keyword search & -- & rank\_bm25 (Okapi BM25) for hybrid search \\ \hline
+Backend & FastAPI or Flask & FastAPI with the Uvicorn server \\ \hline
+Frontend & React or Streamlit & React 19 with Vite \\ \hline
+Database & PostgreSQL or another & SQLite (write-ahead logging mode) \\ \hline
+Document processing & Python parsing libraries & pypdf, python-docx; OCR with Apple Vision or Tesseract \\ \hline
+Security & -- & PBKDF2-SHA256 password hashing (Python standard library) \\ \hline
+Testing & -- & pytest (54 automated tests) \\ \hline
+Version control & Git and GitHub & Git with a private GitHub repository \\ \hline
+\end{tabular}
+\end{table}
+
+FAISS was chosen because it is fast, runs locally and needs no separate server. SQLite needs no database server either, stores everything in a single file and is more than sufficient for the size of the knowledge base. React was preferred to Streamlit because the interface updates continuously (live pipeline steps, citations, source cards) and has separate student and staff views. GPT-OSS 120B was chosen because it is an open-weight model that the Groq service runs very quickly on a free plan.
+
+The main parameters of the system are listed in Table~\ref{tab:params}. All of them can be changed in the configuration file without modifying the code.
+
+\begin{table}[!htbp]
+\centering
+\caption{Main parameters of the system}
+\label{tab:params}
+\small
+\begin{tabular}{|L{4.3cm}|C{2.5cm}|L{6.4cm}|}
+\hline
+\textbf{Parameter} & \textbf{Value} & \textbf{Purpose} \\ \hline
+Chunk size / overlap & 900 / 150 characters & Size of each passage; text shared between neighbouring passages \\ \hline
+Embedding dimension & 384 & Vector length (all-MiniLM-L6-v2) \\ \hline
+Passages given to the LLM ($k$) & 4 & Number of passages used to write each answer \\ \hline
+Relevance threshold ($\tau$) & 0.25 & Minimum similarity of a used passage \\ \hline
+Re-ranking adjustments & $+0.12$, $+0.03$, $-0.06$ & Match, listed match and mismatch of the asked number \\ \hline
+Continuation passages & up to 2 & Following passages added when a passage ends on a heading \\ \hline
+Keyword weight ($w$) & 0.15 & BM25 weight in hybrid search \\ \hline
+LLM temperature & 0.2 & Low randomness for factual answers \\ \hline
+Maximum answer length & 1,500 tokens & Includes the model's brief reasoning \\ \hline
+Maximum file size & 25 MB & Limit for uploaded documents \\ \hline
+\end{tabular}
+\end{table}
+
+\section{System Requirements}
+
+\textbf{Hardware requirements:} a computer with an Intel Core i5, AMD Ryzen 5 or equivalent processor, at least 8~GB of RAM and about 2~GB of free storage for the software, the embedding model (about 90~MB) and the documents. No graphics card is needed, because the embedding model runs on the processor. End users need only a computer or smartphone with a web browser.
+
+\textbf{Software requirements:} Python 3.10 or newer with the packages listed in the project's \texttt{requirements.txt}, a modern web browser, and Git. Node.js is needed only to modify the interface, since the compiled interface is included. On Windows and Linux, Tesseract is needed to read scanned PDFs.
+
+\textbf{Operating system and other dependencies:} Windows, Linux or macOS, with an internet connection and a free Groq API key for answer generation; without them, the system still searches the documents and shows the matching passages.

@@ -1,0 +1,316 @@
+%% =====================================================================
+%%  CHAPTER 4: EXPERIMENTAL RESULTS
+%% =====================================================================
+\chapter{Experimental Results}
+
+\section{Data Analysis}
+
+\subsection{Knowledge Base}
+
+The knowledge base consists of 23 official documents of Dev Bhoomi Uttarakhand University. Twelve of them were prepared from pages of the university website, such as the examination rules, scholarships, hostel and transport fees, library rules, placement policy and the anti-ragging and grievance committees. The other eleven are official PDF documents with 41 pages in total, including the B.Tech CSE programme grid for 2024--28, the University Rules, the academic calendar for 2026--27, examination datesheets and office orders. Nine of these PDF documents were scanned images, and their text was obtained with OCR. After processing, the knowledge base contains 170 passages. Table~\ref{tab:kb} shows the composition of the knowledge base by category, and Figure~\ref{fig:kb} shows how the passages are distributed.
+
+\begin{table}[!htbp]
+\centering
+\caption{Composition of the knowledge base by category}
+\label{tab:kb}
+\begin{tabular}{|L{4.4cm}|C{2.0cm}|C{2.0cm}|L{4.4cm}|}
+\hline
+\textbf{Category} & \textbf{Documents} & \textbf{Passages} & \textbf{Examples} \\ \hline
+Academic Calendar & 2 & 12 & Academic calendar 2026--27 \\ \hline
+Academic Regulations & 3 & 42 & University Rules, code of conduct \\ \hline
+Campus \& Student Services & 5 & 25 & Library, transport, placement \\ \hline
+Examination Rules & 3 & 12 & Examination rules, CGPA conversion \\ \hline
+Fees \& Scholarships & 3 & 21 & Scholarships, hostel fees \\ \hline
+Notices & 6 & 30 & Datesheets, holiday notices \\ \hline
+Syllabus & 1 & 28 & B.Tech CSE programme grid \\ \hline
+\textbf{Total} & \textbf{23} & \textbf{170} & \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=0.66\textwidth, height=6.4cm,
+  xmin=0, xmax=50, bar width=11pt,
+  symbolic y coords={Academic Calendar,Examination Rules,Fees \& Scholarships,Campus \& Student Services,Syllabus,Notices,Academic Regulations},
+  ytick=data, y dir=reverse,
+  yticklabel style={font=\small}, xticklabel style={font=\small},
+  xlabel={Number of passages}, xlabel style={font=\small},
+  nodes near coords, nodes near coords style={font=\small},
+  enlarge y limits=0.1, axis x line*=bottom, axis y line*=left,
+  xmajorgrids, grid style={black!12},
+]
+\addplot[fill=barnavy, draw=barnavy] coordinates {
+  (42,Academic Regulations) (30,Notices) (28,Syllabus) (25,Campus \& Student Services)
+  (21,Fees \& Scholarships) (12,Examination Rules) (12,Academic Calendar)};
+\end{axis}
+\end{tikzpicture}
+\caption{Distribution of the 170 passages across document categories}
+\label{fig:kb}
+\end{figure}
+
+\subsection{Test Set}
+
+No public dataset exists for questions about DBUU's documents, so a test set was prepared from the knowledge base. It contains 41 questions whose answers are in the documents, each labelled with the document that contains the answer and the facts the answer must include, and 9 unrelated questions that the assistant must refuse. The answerable questions cover every category and include harder cases: questions about scanned documents, a short follow-up question (``And in semester 6?''), a question written in Hinglish, and a question about a scanned table. The unrelated questions include general-knowledge questions and questions that look similar to university content but are not covered by the documents, such as the fee structure of another institute. Table~\ref{tab:testset} summarises the test set.
+
+\begin{table}[!htbp]
+\centering
+\caption{Composition of the test set}
+\label{tab:testset}
+\small
+\begin{tabular}{|L{3.8cm}|C{1.9cm}|L{7.5cm}|}
+\hline
+\textbf{Question type} & \textbf{Questions} & \textbf{Example} \\ \hline
+Examination rules & 11 & What is the minimum attendance required to appear in the end semester exam? \\ \hline
+Syllabus (scanned grid) & 5 & What subjects are in semester 5 of B.Tech CSE? \\ \hline
+Academic calendar & 5 & When do the end semester theory exams of the odd semester start? \\ \hline
+Fees \& scholarships & 7 & What is the hostel fee for a 2 seater non-AC room in BH-4? \\ \hline
+Campus services & 8 & What is the fine for returning a library book late? \\ \hline
+Regulations & 1 & What marks do I need in 12th for B.Tech CSE admission? \\ \hline
+Notices (scanned) & 2 & When does the special supplementary examination start? \\ \hline
+Follow-up and Hinglish & 2 & hostel me BH-4 2 seater non AC ka fee kitna hai? \\ \hline
+\textbf{Answerable (total)} & \textbf{41} & \\ \hline
+Out of scope & 9 & Who won the IPL in 2025?; What is the fee structure at IIT Delhi? \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation Method and Metrics}
+
+The evaluation was first run on 22 November 2026 for version 1.0 of the system and repeated on 11 December 2026 for version 1.2, in both cases on the same knowledge base, using all-MiniLM-L6-v2 embeddings, four passages per answer and GPT-OSS 120B through the Groq API. Retrieval was evaluated by comparing four methods on the same 170 passages:
+
+\begin{itemize}
+  \item \textbf{Keyword search (BM25):} the classical keyword ranking (Robertson \& Zaragoza, 2009), used as a baseline;
+  \item \textbf{Semantic search:} FAISS search with the sentence embeddings only, without re-ranking or expansion;
+  \item \textbf{Version 1.0:} semantic search with number-aware re-ranking and continuation passages;
+  \item \textbf{Version 1.2 (full system):} version 1.0 combined with BM25 keyword scores (hybrid search), as described in Section~\ref{sec:module4}.
+\end{itemize}
+
+Retrieval quality was measured with Hit@$k$ and the Mean Reciprocal Rank (MRR). If $r_i$ is the rank of the first passage from the correct document for question $i$ and $N$ is the number of questions,
+\begin{equation}
+  \text{Hit@}k = \frac{1}{N}\sum_{i=1}^{N} \mathbb{1}\left[r_i \leq k\right],
+  \qquad
+  \text{MRR@}10 = \frac{1}{N}\sum_{i=1}^{N} \frac{\mathbb{1}\left[r_i \leq 10\right]}{r_i}.
+\end{equation}
+Hit@4 is the most important measure, because the LLM reads the top four passages: if the correct passage is not among them, the answer cannot be correct. The generated answers were measured by \textbf{answer accuracy} (the answer contains every expected fact), \textbf{citation accuracy} (the answer cites a passage from the correct document), the \textbf{refusal rate} on unrelated questions and the \textbf{response time}. Because automatic checking only confirms that the expected facts are present, every answer was also read and checked against the source documents by hand.
+
+\section{Result Analysis}
+
+\subsection{Retrieval Results}
+\label{sec:retrieval}
+
+Table~\ref{tab:retrieval} and Figure~\ref{fig:retrieval} show the retrieval results of the four methods for the 41 answerable questions.
+
+\begin{table}[!htbp]
+\centering
+\caption{Retrieval results for the 41 answerable questions}
+\label{tab:retrieval}
+\begin{tabular}{|L{5.4cm}|C{1.5cm}|C{1.5cm}|C{1.5cm}|C{1.9cm}|}
+\hline
+\textbf{Method} & \textbf{Hit@1} & \textbf{Hit@3} & \textbf{Hit@4} & \textbf{MRR@10} \\ \hline
+Keyword search (BM25) & 63\% & 73\% & 80\% & 0.701 \\ \hline
+Semantic search (no re-ranking) & 51\% & 80\% & 85\% & 0.661 \\ \hline
+Version 1.0 (semantic + re-ranking + continuation) & 59\% & 88\% & 98\% & 0.744 \\ \hline
+\textbf{Version 1.2} (hybrid keyword + semantic, with re-ranking) & \textbf{78\%} & \textbf{93\%} & \textbf{100\%} & \textbf{0.864} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=0.9\textwidth, height=6.8cm,
+  ymin=0, ymax=115, bar width=12pt,
+  symbolic x coords={Hit@1,Hit@3,Hit@4}, xtick=data,
+  ylabel={Questions (\%)}, ylabel style={font=\small},
+  xticklabel style={font=\small}, yticklabel style={font=\small},
+  nodes near coords={\pgfmathprintnumber{\pgfplotspointmeta}},
+  nodes near coords style={font=\scriptsize},
+  enlarge x limits=0.22,
+  legend style={at={(0.5,1.03)}, anchor=south, legend columns=2, font=\small, draw=none, column sep=10pt}, legend cell align=left,
+  axis x line*=bottom, axis y line*=left, ymajorgrids, grid style={black!12},
+]
+\addplot[fill=bargrey, draw=black!45] coordinates {(Hit@1,63) (Hit@3,73) (Hit@4,80)};
+\addplot[fill=barlight, draw=barnavy!60] coordinates {(Hit@1,51) (Hit@3,80) (Hit@4,85)};
+\addplot[fill=barmid, draw=barnavy] coordinates {(Hit@1,59) (Hit@3,88) (Hit@4,98)};
+\addplot[fill=barnavy, draw=barnavy] coordinates {(Hit@1,78) (Hit@3,93) (Hit@4,100)};
+\legend{Keyword search (BM25), Semantic search, Version 1.0, Version 1.2 (hybrid)}
+\end{axis}
+\end{tikzpicture}
+\caption{Comparison of the four retrieval methods (percentage of questions)}
+\label{fig:retrieval}
+\end{figure}
+
+\textbf{Version 1.0.} Version 1.0 found the correct passage among the top four for 40 of the 41 questions (98\%), compared with 85\% for semantic search alone and 80\% for keyword search. The improvement came mainly from questions about the scanned B.Tech CSE programme grid. For ``What subjects are in semester 5 of B.Tech CSE?'' and ``5th sem subjects'', neither keyword search nor semantic search placed the correct passage among the top ten, while version 1.0 ranked it first, thanks to the number-aware re-ranking. However, keyword search placed the correct passage first more often than version 1.0 (63\% against 59\%), because many questions repeat exact words from the documents, such as ``smart watches'' or ``duplicate admit card''. Version 1.0 also missed the passage with the total credits of the programme, which keyword search ranked fourth. This suggested that keyword and semantic scores should be combined.
+
+\textbf{Version 1.2.} Combining the two (hybrid search) improved every measure: the correct passage is now ranked first for 78\% of the questions (59\% in version 1.0), within the top three for 93\% (88\%), and within the top four for all 41 questions, and the MRR rose from 0.744 to 0.864. Ten questions moved up, eight of them to first place, because they share exact words with their passage, for example ``A+ grade'', ``technical fest'' and ``special supplementary examination''. Among them, the passage with the total credits of the programme moved from sixth to third place, so it now reaches the LLM. Only one question moved down, from second to third place, which does not affect its answer.
+
+\subsection{Choice of the Keyword Weight}
+\label{sec:hybrid-results}
+
+The keyword weight $w$ in Equation~\ref{eq:hybrid} was chosen by repeating the retrieval evaluation with weights from 0 to 0.5 (Table~\ref{tab:sweep}). A weight of 0 is version 1.0. Even a small weight of 0.05 already brings all 41 correct passages into the top four, and weights between 0.10 and 0.25 give almost identical results. Larger weights let keyword matches override meaning and the results fall slightly. The best values were obtained with 0.15 and 0.20; the lower of the two, 0.15, was chosen so that semantic similarity remains the main signal.
+
+\begin{table}[!htbp]
+\centering
+\caption{Retrieval results for different keyword weights $w$ (41 questions)}
+\label{tab:sweep}
+\begin{tabular}{|C{2.4cm}|C{2.0cm}|C{2.0cm}|C{2.0cm}|C{2.2cm}|}
+\hline
+\textbf{Weight $w$} & \textbf{Hit@1} & \textbf{Hit@3} & \textbf{Hit@4} & \textbf{MRR@10} \\ \hline
+0.00 (v1.0) & 59\% & 88\% & 98\% & 0.744 \\ \hline
+0.05 & 71\% & 90\% & 100\% & 0.821 \\ \hline
+0.10 & 78\% & 90\% & 100\% & 0.862 \\ \hline
+\textbf{0.15 (chosen)} & \textbf{78\%} & \textbf{93\%} & \textbf{100\%} & \textbf{0.864} \\ \hline
+0.20 & 78\% & 93\% & 100\% & 0.864 \\ \hline
+0.25 & 78\% & 90\% & 100\% & 0.862 \\ \hline
+0.30 & 76\% & 90\% & 100\% & 0.850 \\ \hline
+0.40 & 76\% & 88\% & 100\% & 0.848 \\ \hline
+0.50 & 78\% & 88\% & 100\% & 0.856 \\ \hline
+\end{tabular}
+\end{table}
+
+The first version of hybrid search applied the keyword score to every question, and it was worse than version 1.0 on the programme grid. Table~\ref{tab:firsthybrid} shows the ranks of the correct passage for the affected questions. The words ``semester'', ``subjects'' and ``B.Tech CSE'' occur in many passages about other semesters and in the examination rules, so keyword scores raised those passages above the course table, whose scanned text consists mostly of course codes and names. Because keyword scores cannot tell semester numbers apart, the keyword term is now left out for questions that name a semester, unit, module or chapter number (Section~\ref{sec:module4}), and these questions are ranked exactly as in version 1.0. With this rule, Hit@4 rose from 93\% to 100\%.
+
+\begin{table}[!htbp]
+\centering
+\caption{Rank of the correct passage before and after the rule for numbered questions ($w = 0.15$)}
+\label{tab:firsthybrid}
+\small
+\begin{tabular}{|L{6.4cm}|C{1.9cm}|C{2.3cm}|C{2.3cm}|}
+\hline
+\textbf{Question} & \textbf{Version 1.0} & \textbf{Hybrid, all questions} & \textbf{Hybrid, with the rule} \\ \hline
+What subjects are in semester 5 of B.Tech CSE? & 1 & 8 & 1 \\ \hline
+Which subjects are taught in semester 4 of B.Tech CSE? & 4 & not in top 10 & 4 \\ \hline
+And in semester 6? (follow-up) & 4 & 9 & 4 \\ \hline
+\textbf{Hit@4 for all 41 questions} & \textbf{98\%} & \textbf{93\%} & \textbf{100\%} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Answer Quality}
+
+Table~\ref{tab:answers} compares the quality of the generated answers of the two versions.
+
+\begin{table}[!htbp]
+\centering
+\caption{Quality of the generated answers (GPT-OSS 120B)}
+\label{tab:answers}
+\begin{tabular}{|L{7.0cm}|C{3.1cm}|C{3.1cm}|}
+\hline
+\textbf{Measure} & \textbf{Version 1.0} & \textbf{Version 1.2} \\ \hline
+Answer accuracy (all expected facts present) & 39 / 41 (95\%) & \textbf{40 / 41 (98\%)} \\ \hline
+Fully correct after manual review & 38 / 41 (93\%) & \textbf{40 / 41 (98\%)} \\ \hline
+Cited the correct document & 40 / 41 (98\%) & \textbf{41 / 41 (100\%)} \\ \hline
+Out-of-scope questions refused & 9 / 9 (100\%) & 9 / 9 (100\%) \\ \hline
+Answers containing facts absent from the documents & 0 / 41 & 0 / 41 \\ \hline
+\end{tabular}
+\end{table}
+
+
+In version 1.2, 40 of the 41 answers contained every expected fact and all 41 cited the correct document. Every question type was answered fully correctly except the scanned notices, where one of two answers was wrong (Section~\ref{sec:errors}); the syllabus questions improved from 4 of 5 to 5 of 5. Every answer was also read manually and compared with its source passage; the manual review agreed with the automatic check. The improvement over version 1.0 comes from retrieval: the question about the total credits of the programme, which version 1.0 answered with ``not found'' because the passage ranked sixth, is now answered correctly (165 credits). In version 1.0, the manual review had also found a partly wrong answer to ``How much scholarship can I get with 92\% in 12th?'', which applied a column of the scholarship table to the wrong row. In version 1.2 the same question was answered correctly: 25\% under the merit scholarship and, for DBUU alumni, 50\% under the alumni association scheme, both as stated in the document. As the LLM's wording varies slightly between runs, this kind of misreading of a wide table may still occur occasionally. No answer in either version contained a fact that does not appear in the documents. The question written in Hinglish was answered correctly in English with the right fee, which shows that the embedding model matches mixed-language questions to English documents. Table~\ref{tab:samples} shows a selection of questions and the answers generated by version 1.2.
+
+\begin{table}[!htbp]
+\centering
+\caption{Sample questions and answers generated by version 1.2}
+\label{tab:samples}
+\small
+\begin{tabular}{|L{4.6cm}|L{6.9cm}|C{1.6cm}|}
+\hline
+\textbf{Question} & \textbf{Answer (shortened)} & \textbf{Time} \\ \hline
+Can a shortage of attendance be condoned, and by how much? & Yes, up to 10 percent, by the Pro-Chancellor and Vice-Chancellor on an application to the Dean [1]. & 1.07 s \\ \hline
+How much scholarship can I get with 92\% in 12th? & 92\% falls in the $\geq$90 to $<$95\% bracket, which gives a 25\% merit scholarship on the base fee [1]. & 1.07 s \\ \hline
+hostel me BH-4 2 seater non AC ka fee kitna hai? & Registration fee Rs.~5,000 (one time) and hostel fee Rs.~1,20,000 for 10 months [1]. & 0.52 s \\ \hline
+What is the total number of credits in the B.Tech CSE programme? & The programme requires 165 credits in total [4]. & 0.45 s \\ \hline
+Can I get a refund if I leave the hostel after classes start? & The annual hostel fee (65\% of the total fee) is forfeited; mess and laundry fees are refunded pro rata for withdrawals before 30 September 2026 [1]. & 0.56 s \\ \hline
+Who won the IPL in 2025? & ``I couldn't find information about this in the academic knowledge base \ldots'' & 0.71 s \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Handling of Out-of-Scope Questions}
+
+All nine unrelated questions were refused by both versions. Table~\ref{tab:oos} shows that the refusal happens in two stages. Three questions had no passage above the similarity threshold and were refused immediately, without calling the LLM. The other six retrieved passages that looked related, for example the university's own fee or placement documents for questions about IIT Delhi fees or Google's placement package, but the LLM recognised that the passages did not contain the answer and replied with the ``not found'' message, as instructed by the system prompt.
+
+\begin{table}[!htbp]
+\centering
+\caption{Out-of-scope questions and how they were refused}
+\label{tab:oos}
+\small
+\begin{tabular}{|L{7.2cm}|C{2.4cm}|L{3.6cm}|}
+\hline
+\textbf{Question} & \textbf{Best similarity} & \textbf{Refused by} \\ \hline
+What is the capital of Australia? & below 0.25 & Relevance threshold \\ \hline
+Write a Python program to reverse a linked list. & below 0.25 & Relevance threshold \\ \hline
+Give me a recipe for paneer butter masala. & below 0.25 & Relevance threshold \\ \hline
+Who won the IPL in 2025? & 0.26 & LLM (grounded prompt) \\ \hline
+What is the weather in Dehradun today? & 0.33 & LLM (grounded prompt) \\ \hline
+Who is the Prime Minister of India? & 0.40 & LLM (grounded prompt) \\ \hline
+What is the syllabus of Unit 3 of Computer Networks? & 0.47 & LLM (grounded prompt) \\ \hline
+What is the fee structure at IIT Delhi? & 0.49 & LLM (grounded prompt) \\ \hline
+What package does Google offer to DBUU students in placements? & 0.64 & LLM (grounded prompt) \\ \hline
+\end{tabular}
+\end{table}
+
+These results show why both stages are needed. A threshold high enough to stop all nine questions at retrieval (above 0.64) would also reject many genuine questions, so the threshold is kept low and the grounded prompt handles the remaining cases.
+
+\subsection{Response Time}
+
+In version 1.2, the mean time from receiving a question to returning the complete answer was 0.95 seconds, the median was 0.79 seconds and 95\% of answers took less than 2.2 seconds (version 1.0: 0.91, 0.78 and 1.90 seconds). The keyword search added by hybrid search takes about a millisecond, so the small difference is due to the variation in the response time of the LLM service. Questions refused at the retrieval stage were answered in about 0.02 seconds, because no LLM call was needed. Embedding, FAISS and keyword search take only a few milliseconds; almost all of the time is spent generating the answer, and the Groq service generates text very quickly.
+
+\subsection{Error Analysis}
+\label{sec:errors}
+
+Table~\ref{tab:errors} lists the questions that were not answered fully correctly by version 1.0, with their causes and their status in version 1.2.
+
+\begin{table}[!htbp]
+\centering
+\caption{Analysis of incorrect answers}
+\label{tab:errors}
+\small
+\begin{tabular}{|L{3.5cm}|L{2.8cm}|L{3.6cm}|L{2.9cm}|}
+\hline
+\textbf{Question} & \textbf{Version 1.0} & \textbf{Cause} & \textbf{Version 1.2} \\ \hline
+What is the total number of credits in the B.Tech CSE programme? & Answered ``not found'' & The passage with the total (165 credits) ranked sixth, outside the four passages given to the LLM & Fixed by hybrid search: ranked third, answered correctly \\ \hline
+How much scholarship can I get with 92\% in 12th? & Main answer right, one extra claim wrong & The LLM applied one column of a wide table to another row & Answered correctly; may recur, as LLM output varies \\ \hline
+When do newly admitted B.Tech students report to the academic block? & Gave 19 July 2026 instead of 1--2 August 2026 & The schedule is a scanned table; OCR read its rows out of order, placing the B.Tech row next to another programme's dates & Not fixed: needs table-aware OCR or typing the table as text \\ \hline
+\end{tabular}
+\end{table}
+
+The one remaining error is caused by the reading of a scanned table, not by the language model inventing information: the passage given to the LLM really does place 19 July next to the B.Tech row. Retrieval found the correct document for every question.
+
+\subsection{Working System}
+
+Figure~\ref{fig:answer} shows the student view answering the question ``What subjects are in semester 5 of B.Tech CSE?''. The answer was produced from four sources in 1.4 seconds and reproduces the course table of the programme grid. (The course code 24CSE302 appears twice because the official programme grid lists it twice; the assistant reproduces the document as written.) Figure~\ref{fig:staff} shows the staff view of version 1.2 for a signed-in admin, through which documents are added from a file or a link; the list below the form contains the documents imported from the university website, including scanned PDFs whose text was recognised by OCR. The analytics dashboard was shown in Figure~\ref{fig:dashboard}.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/answer_screenshot.jpg}
+\caption{Student view: answer to a syllabus question, drawn from four sources}
+\label{fig:answer}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/staff_documents_v12.jpg}
+\caption{Staff view for adding and managing documents (signed in as admin)}
+\label{fig:staff}
+\end{figure}
+
+\subsection{Software Testing}
+
+In addition to the evaluation of answer quality, the system has 54 automated tests written with pytest, summarised in Table~\ref{tab:tests}. The tests run without the embedding model or the LLM: a simple keyword-hashing embedder replaces the model, and the LLM is replaced by a stub, so the whole suite runs in a few seconds after every change. All 54 tests pass.
+
+\begin{table}[!htbp]
+\centering
+\caption{Automated tests of the system}
+\label{tab:tests}
+\small
+\begin{tabular}{|L{4.4cm}|C{1.2cm}|L{7.7cm}|}
+\hline
+\textbf{Test file} & \textbf{Tests} & \textbf{What is tested} \\ \hline
+\texttt{test\_processing.py} & 19 & Text extraction and cleaning, OCR of scanned pages, Word tables, chunking with page numbers and section headings, normalisation of semester and unit numbers \\ \hline
+\texttt{test\_web\_import.py} & 8 & Adding documents from web pages, PDF links and Google Drive links, importing the knowledge-base folder (network calls simulated) \\ \hline
+\texttt{test\_api.py} & 14 & Complete REST API: upload validation, document life cycle with questions and citations, ``not found'' replies, fallback when the LLM fails, number-aware re-ranking, continuation passages, feedback, question log \\ \hline
+\texttt{test\_accounts.py} & 7 & Salted password hashes, sign-in and sign-out, forced password change, deactivated accounts, admin safeguards, lockout after repeated failures \\ \hline
+\texttt{test\_hybrid\_and\_}\newline\texttt{dashboard.py} & 6 & Keyword index and hybrid scores, the rule for numbered questions, automatic rebuilding of the keyword index, dashboard figures \\ \hline
+\textbf{Total} & \textbf{54} & \\ \hline
+\end{tabular}
+\end{table}

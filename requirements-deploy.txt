@@ -1,0 +1,33 @@
+# Server install (Linux, small machine): the same app without PyTorch.
+# The embedding model runs with ONNX Runtime (EMBEDDING_BACKEND=onnx), which gives
+# the same vectors with about a quarter of the memory. Install with:
+#   pip install -r requirements-deploy.txt
+
+# Backend API
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+python-dotenv>=1.0
+
+# Module 2 - document processing (OCR with Tesseract: apt install tesseract-ocr)
+pypdf>=5.0
+python-docx>=1.1
+lxml>=5.0
+langchain-text-splitters>=1.0
+pypdfium2>=4.30
+pillow>=10.0
+pytesseract>=0.3.10
+
+# Module 3 - embeddings (ONNX Runtime) + vector database
+onnxruntime>=1.18
+tokenizers>=0.19
+huggingface-hub>=0.23
+faiss-cpu>=1.8
+numpy>=1.26
+
+# Module 5 - LLM
+langchain-core>=1.0
+langchain-openai>=1.0
+
+# Hybrid search
+rank-bm25>=0.2.2
