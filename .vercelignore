@@ -1,0 +1,13 @@
+# Files the online demo does not need (keeps the Vercel function small)
+docs/
+tests/
+frontend/
+sample_docs/
+knowledge_base/
+scripts/
+deploy/setup.sh
+.vscode/
+*.command
+*.code-workspace
+requirements.txt
+requirements-deploy.txt

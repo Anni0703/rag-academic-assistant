@@ -182,6 +182,8 @@ number-aware re-ranking decides the order.
 `requirements-deploy.txt` installs it without PyTorch, using ONNX Runtime for the same embedding
 model (`EMBEDDING_BACKEND=onnx`), and `deploy/setup.sh` sets up HTTPS, the service and per-visitor
 question limits. See [`deploy/README.md`](deploy/README.md).
+An **online demo** can also run on Vercel for free (`vercel_app.py`, `pyproject.toml`): students can
+ask questions there, while staff features are read-only because Vercel cannot store files.
 
 The real knowledge base is `knowledge_base/` (23 official DBUU documents: programme grid, examination
 rules, academic calendar, notices, scholarships, hostel, transport, library, placement, grievance and
@@ -226,7 +228,7 @@ Staff endpoints need the header `Authorization: Bearer <token>` from `/api/auth/
 ## 5. Testing and evaluation
 
 ```bash
-python -m pytest -q                    # 57 automated tests (processing, retrieval, accounts, dashboard, full API)
+python -m pytest -q                    # 59 automated tests (processing, retrieval, accounts, dashboard, full API)
 python scripts/evaluate.py             # retrieval evaluation, about 1 minute, no LLM calls
 python scripts/evaluate.py --sweep     # hybrid search with different keyword weights
 python scripts/evaluate.py --answers   # also full answers: ~17 min and ~100K Groq tokens (half the free daily limit)

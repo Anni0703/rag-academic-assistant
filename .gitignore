@@ -2,7 +2,7 @@
 .env
 
 # runtime data (uploaded files, FAISS index, SQLite database, evaluation output)
-data/
+/data/
 
 # local leftovers
 _to_delete/

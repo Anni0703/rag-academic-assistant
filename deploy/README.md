@@ -57,3 +57,21 @@ sudo journalctl -u rag-assistant -f      # live log
 sudo nano /opt/rag-assistant/.env        # settings, then: sudo systemctl restart rag-assistant
 free -m                                  # memory use
 ```
+
+## Online demo on Vercel (free, read-only)
+
+Vercel runs the app as a serverless function with a read-only disk, so the demo there
+answers questions but cannot save anything: staff sign-in, uploads, accounts and the
+dashboard are switched off (`DEMO_READ_ONLY`). Everything else is the same system.
+
+1. `python scripts/make_vercel_demo_data.py` copies the documents and passages (no
+   accounts, no question log) to `deploy/vercel/data/`; commit and push it.
+2. On vercel.com: **Add New > Project**, import the GitHub repository, keep the
+   detected settings and add the environment variable `LLM_API_KEY` (your Groq key).
+   Click **Deploy**.
+
+`pyproject.toml` gives Vercel the light dependency list (ONNX Runtime, no PyTorch) and
+the entry point `vercel_app:app`; `.vercelignore` leaves out what the demo doesn't need.
+On each cold start the ONNX model (about 90 MB) is downloaded into `/tmp` and the search
+index is built from the passages, which takes a few seconds.
+

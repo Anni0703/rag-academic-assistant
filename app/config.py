@@ -48,6 +48,14 @@ ALLOW_ADMIN_KEY_HEADER = _get_bool("ALLOW_ADMIN_KEY_HEADER", True)
 # Per-visitor question limits for a public server (0 = no limit). See app/ratelimit.py.
 QUESTIONS_PER_MINUTE = _get_int("QUESTIONS_PER_MINUTE", 0)
 QUESTIONS_PER_DAY = _get_int("QUESTIONS_PER_DAY", 0)
+# Behind a proxy that sets X-Forwarded-For itself (Vercel), count questions per real visitor.
+TRUST_PROXY_HEADERS = _get_bool("TRUST_PROXY_HEADERS", False)
+
+# Online demo (Vercel): nothing can be saved permanently there, so staff sign-in and every
+# staff action are switched off; students can still ask questions. See vercel_app.py.
+DEMO_READ_ONLY = _get_bool("DEMO_READ_ONLY", False)
+DEMO_READ_ONLY_MESSAGE = ("This online demo is read-only: staff sign-in, adding documents and the "
+                          "dashboard work in the full installation of the system.")
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = _get_int("PORT", 8000)
 # Development: restart the server automatically when Python code changes.

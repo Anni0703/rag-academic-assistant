@@ -117,6 +117,8 @@ def _bearer(authorization: str) -> str:
 
 def current_staff(authorization: str = Header(default=""), x_admin_key: str = Header(default="")) -> dict:
     """The signed-in staff member (also allowed while they still have to change their password)."""
+    if config.DEMO_READ_ONLY:
+        raise HTTPException(status_code=403, detail=config.DEMO_READ_ONLY_MESSAGE)
     user = auth.user_for_token(_bearer(authorization))
     if user:
         return user
@@ -150,6 +152,7 @@ def health():
         "llm": m5_generation.llm_status(),
         "embedding_model": m3_vector_store.VectorStore._model_id(),
         "knowledge_base": m1_documents.knowledge_base_stats(),
+        "demo_read_only": config.DEMO_READ_ONLY,
     }
 
 
@@ -177,9 +180,19 @@ class ChatRequest(BaseModel):
     category: str | None = Field(None, description="Optional: search only this category")
 
 
+def _visitor(request: Request) -> str:
+    """Who is asking, for the question limits: the client address (or, behind Vercel, the
+    first address in X-Forwarded-For, which Vercel sets itself)."""
+    if config.TRUST_PROXY_HEADERS:
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if forwarded:
+            return forwarded
+    return request.client.host if request.client else "unknown"
+
+
 @app.post("/api/chat")
 def chat(req: ChatRequest, request: Request):
-    limit_message = ratelimit.limiter.check(request.client.host if request.client else "unknown")
+    limit_message = ratelimit.limiter.check(_visitor(request))
     if limit_message:
         raise HTTPException(429, limit_message)
     if req.category and req.category not in config.CATEGORIES:
@@ -265,6 +278,8 @@ class LoginRequest(BaseModel):
 @app.post("/api/auth/login")
 def login(req: LoginRequest):
     """Returns a session token and the staff member's details."""
+    if config.DEMO_READ_ONLY:
+        raise HTTPException(status_code=403, detail=config.DEMO_READ_ONLY_MESSAGE)
     return auth.login(req.username, req.password)
 
 
